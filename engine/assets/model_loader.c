@@ -41,77 +41,6 @@ static bool StrEqualsIgnoreCase(const char* a, const char* b)
 
 
 
-// Extracts the file extension including the dot (e.g. ".fbx")
-static const char* GetFileExtension(const char* filepath)
-{
-    if (!filepath)
-    	return "";
-    
-    const char* dot = strrchr(filepath, '.');
-    return dot ? dot : "";
-}
-
-
-
-
-
-// Extracts the filename from a full path
-static const char* GetBaseFilename(const char* path)
-{
-    if (!path)
-    	return "";
-    
-    const char* last_slash = strrchr(path, '/');
-    const char* last_backslash = strrchr(path, '\\');
-    const char* split = (last_slash > last_backslash) ? last_slash : last_backslash;
-    
-    return split ? split + 1 : path;
-}
-
-
-
-
-
-// Extracts directory path including trailing slash
-static void GetDirectoryPath(const char* filepath, char* out_dir, size_t out_size)
-{
-    if (!filepath || !out_dir || out_size == 0)
-    	return;
-    
-    snprintf(out_dir, out_size, "%s", filepath);
-    char* last_slash = strrchr(out_dir, '/');
-    char* last_backslash = strrchr(out_dir, '\\');
-    char* split = (last_slash > last_backslash) ? last_slash : last_backslash;
-    
-    if (split)
-        *(split + 1) = '\0';
-    else
-        out_dir[0] = '\0';
-}
-
-
-
-
-
-// Extracts filename stem without directory or extension (e.g. "models/Mdl.fbx" -> "Mdl")
-static void GetFilenameStem(const char* filepath, char* out_stem, size_t out_size)
-{
-    if (!filepath || !out_stem || out_size == 0)
-    	return;
-    
-    const char* base = GetBaseFilename(filepath);
-    
-    snprintf(out_stem, out_size, "%s", base);
-    char* dot = strrchr(out_stem, '.');
-    
-    if (dot)
-        *dot = '\0';
-}
-
-
-
-
-
 
 
 
@@ -125,7 +54,7 @@ static void GetFilenameStem(const char* filepath, char* out_stem, size_t out_siz
 // Detects the format of the file at a specified path
 ModelFormat ModelLoader_DetectFormat(const char* filepath)
 {
-    const char* ext = GetFileExtension(filepath);
+    const char* ext = IO_GetFileExtension(filepath);
 
     if (ext[0] == '\0')
         return MODEL_FORMAT_UNKNOWN;
@@ -416,10 +345,10 @@ static Texture* ModelLoader_ResolveAssimpTexture(AssetManager* am, const struct 
     // FBX embedded textures (match by filename in scene->mTextures)
     else if (scene->mNumTextures > 0)
     {
-        const char* target_filename = GetBaseFilename(tex_path.data);
+        const char* target_filename = IO_GetBaseFilename(tex_path.data);
         for (uint32_t t = 0; t < scene->mNumTextures; t++)
         {
-            const char* embedded_filename = GetBaseFilename(scene->mTextures[t]->mFilename.data);
+            const char* embedded_filename = IO_GetBaseFilename(scene->mTextures[t]->mFilename.data);
             if (strcmp(embedded_filename, target_filename) == 0)
             {
                 embedded_tex = scene->mTextures[t];
@@ -445,12 +374,12 @@ static Texture* ModelLoader_ResolveAssimpTexture(AssetManager* am, const struct 
 
     // External File Resolution
     char model_dir[512] = {0};
-    GetDirectoryPath(filepath, model_dir, sizeof(model_dir));
+    IO_GetDirectoryPath(filepath, model_dir, sizeof(model_dir));
 
     char model_stem[256] = {0};
-    GetFilenameStem(filepath, model_stem, sizeof(model_stem));
+    IO_GetFilenameStem(filepath, model_stem, sizeof(model_stem));
 
-    const char* clean_filename = GetBaseFilename(tex_path.data);
+    const char* clean_filename = IO_GetBaseFilename(tex_path.data);
 
     // Build candidate paths to test
     char candidate_paths[4][1024];
