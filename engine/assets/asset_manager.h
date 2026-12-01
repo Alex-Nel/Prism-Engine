@@ -6,6 +6,7 @@
 #include "core/mesh_core.h"
 #include "core/font_core.h"
 #include "render/render.h"
+#include "audio/audio.h"
 
 
 
@@ -53,6 +54,19 @@ typedef struct Model
 
 
 
+// Cached audio clip entry
+typedef struct AudioClip
+{
+    char name[MAX_NAME_LENGTH];
+    uint32_t id;
+    bool active;
+    AudioClipHandle handle;
+} AudioClip;
+
+
+
+
+
 // Structure for an asset manager
 typedef struct AssetManager
 {
@@ -90,11 +104,15 @@ typedef struct AssetManager
     EnvironmentMap env_map_cache[MAX_CACHED_TEXTURES];
     uint32_t env_map_count;
 
+    AudioClip audio_cache[MAX_AUDIO_CLIPS];
+    uint32_t audio_count;
+
 
     char* material_source_paths[MAX_MATERIALS];
     char* texture_source_paths[MAX_CACHED_TEXTURES];
     char* shader_vertex_paths[MAX_CACHED_SHADERS];
     char* shader_fragment_paths[MAX_CACHED_SHADERS];
+    char* audio_source_paths[MAX_AUDIO_CLIPS];
 
 
 
@@ -133,6 +151,7 @@ EnvironmentMap* Asset_LoadEnvironmentMapFromSkybox(AssetManager* am, const char*
 Font* Asset_LoadFont(AssetManager* am, const char* name, const char* filepath, float pixel_height);
 Font* Asset_LoadFontBitmap(AssetManager* am, const char* name, const char* filepath, float pixel_height);
 Shader* Asset_LoadShader(AssetManager* am, const char* name, const char* vert_path, const char* frag_path);
+AudioClipHandle Asset_LoadAudioClip(AssetManager* am, const char* name, const char* filepath);
 
 
 
@@ -146,6 +165,7 @@ void Asset_UnloadEnvironmentMap(AssetManager* am, EnvironmentMap* env_map);
 void Asset_UnloadFont(AssetManager* am, Font* font);
 void Asset_UnloadShader(AssetManager* am, Shader* shader);
 void Asset_UnloadMaterial(AssetManager* am, Material* mat);
+void Asset_UnloadAudioClip(AssetManager* am, AudioClipHandle clip);
 
 
 
@@ -166,6 +186,7 @@ SkinnedMesh* Asset_GetSkinnedMeshByName(AssetManager* am, const char* name);
 Texture* Asset_GetTextureByName(AssetManager* am, const char* name);
 Material* Asset_GetMaterialByName(AssetManager* am, const char* name);
 Font* Asset_GetFontByName(AssetManager* am, const char* name);
+AudioClipHandle Asset_GetAudioClipByName(AssetManager* am, const char* name);
 
 
 
@@ -200,6 +221,9 @@ void Asset_UpdateDynamicMesh(AssetManager* am, Mesh* mesh, Vertex3D* vertices, u
 
 // Updates a static mesh
 void Asset_UpdateMesh(AssetManager* am, Mesh* mesh, Vertex3D* vertices, uint32_t vertex_count, uint32_t* indices, uint32_t index_count);
+
+// Returns the name of an audio clip from the handle
+const char* Asset_GetAudioClipName(AssetManager* am, AudioClipHandle clip);
 
 
 

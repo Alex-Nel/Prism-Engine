@@ -119,7 +119,7 @@ static Texture* ResolveSolidColorTexture(AssetManager* am, Color color, bool* ou
     
     for (uint32_t i = 0; i < am->texture_count; i++)
     {
-        if (am->texture_cache[i].name[0] != '\0' && strcmp(am->texture_cache[i].name, name) == 0)
+        if (am->texture_cache[i].active && strcmp(am->texture_cache[i].name, name) == 0)
         {
             return &am->texture_cache[i];
         }
@@ -164,7 +164,7 @@ static Texture* ResolveFileTexture(AssetManager* am, const char* mat_dir, const 
     // Check if texture is already loaded with this canonical path
     for (uint32_t i = 0; i < am->texture_count; i++)
     {
-        if (am->texture_cache[i].name[0] != '\0' && am->texture_source_paths[i])
+        if (am->texture_cache[i].active && am->texture_source_paths[i])
         {
             if (StrEqualsIgnoreCase(am->texture_source_paths[i], canonical))
             {
@@ -177,7 +177,7 @@ static Texture* ResolveFileTexture(AssetManager* am, const char* mat_dir, const 
     bool has_slot = false;
     for (uint32_t i = 0; i < am->texture_count; i++)
     {
-        if (am->texture_cache[i].name[0] == '\0')
+        if (!am->texture_cache[i].active)
         {
             has_slot = true;
             break;
@@ -641,7 +641,7 @@ Material* MaterialLoader_Load(AssetManager* am, const char* filepath)
         // Check if already in shader cache by paths
         for (uint32_t i = 0; i < am->shader_count; i++)
         {
-            if (am->shader_cache[i].name[0] != '\0' && am->shader_vertex_paths[i] && am->shader_fragment_paths[i])
+            if (am->shader_cache[i].active && am->shader_vertex_paths[i] && am->shader_fragment_paths[i])
             {
                 if (StrEqualsIgnoreCase(am->shader_vertex_paths[i], can_vert) && StrEqualsIgnoreCase(am->shader_fragment_paths[i], can_frag))
                 {
@@ -657,7 +657,7 @@ Material* MaterialLoader_Load(AssetManager* am, const char* filepath)
             bool has_slot = false;
             for (uint32_t i = 0; i < am->shader_count; i++)
             {
-                if (am->shader_cache[i].name[0] == '\0')
+                if (!am->shader_cache[i].active)
                 {
                     has_slot = true;
                     break;

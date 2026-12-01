@@ -46,6 +46,7 @@ AssetManager* Asset_Init(Renderer* r)
     am->font_count = 0;
     am->material_count = 0;
     am->env_map_count = 0;
+    am->audio_count = 0;
     memset(am->material_gpu_desc_valid, 0, sizeof(am->material_gpu_desc_valid));
 
     // Pre-initialize default assets
@@ -184,6 +185,24 @@ void Asset_Shutdown(AssetManager* am)
         }
     }
 
+    // Free cached audio clips and their source paths
+    for (uint32_t i = 0; i < am->audio_count; i++)
+    {
+        if (am->audio_cache[i].active)
+        {
+            Audio_DestroyClip(am->audio_cache[i].handle);
+            am->audio_cache[i].active = false;
+        }
+    }
+    for (uint32_t i = 0; i < MAX_AUDIO_CLIPS; i++)
+    {
+        if (am->audio_source_paths[i])
+        {
+            free(am->audio_source_paths[i]);
+            am->audio_source_paths[i] = NULL;
+        }
+    }
+
     free(am);
 }
 
@@ -230,7 +249,7 @@ static Texture* FindFreeTextureSlot(AssetManager* am)
 {
     for (uint32_t i = 0; i < am->texture_count; i++)
     {
-        if (am->texture_cache[i].name[0] == '\0')
+        if (!am->texture_cache[i].active)
         {
             am->texture_cache[i].id = i;
             return &am->texture_cache[i];
@@ -256,7 +275,7 @@ static Shader* FindFreeShaderSlot(AssetManager* am)
 {
     for (uint32_t i = 0; i < am->shader_count; i++)
     {
-        if (am->shader_cache[i].name[0] == '\0')
+        if (!am->shader_cache[i].active)
         {
             am->shader_cache[i].id = i;
             return &am->shader_cache[i];
@@ -282,7 +301,7 @@ static Mesh* FindFreeMeshSlot(AssetManager* am)
 {
     for (uint32_t i = 0; i < am->mesh_count; i++)
     {
-        if (am->mesh_cache[i].name[0] == '\0')
+        if (!am->mesh_cache[i].active)
         {
             am->mesh_cache[i].id = i;
             return &am->mesh_cache[i];
@@ -308,7 +327,7 @@ static SkinnedMesh* FindFreeSkinnedMeshSlot(AssetManager* am)
 {
     for (uint32_t i = 0; i < am->skinned_mesh_count; i++)
     {
-        if (am->skinned_mesh_cache[i].name[0] == '\0')
+        if (!am->skinned_mesh_cache[i].active)
         {
             am->skinned_mesh_cache[i].id = i;
             return &am->skinned_mesh_cache[i];
@@ -328,28 +347,13 @@ static SkinnedMesh* FindFreeSkinnedMeshSlot(AssetManager* am)
 
 
 
-// Allocates a slot in the cached meshes array
-Mesh* Asset_AllocateMesh(AssetManager* am)
-{
-    return FindFreeMeshSlot(am);
-}
-
-// Allocates a slot in the cached skinned meshes array
-SkinnedMesh* Asset_AllocateSkinnedMesh(AssetManager* am)
-{
-    return FindFreeSkinnedMeshSlot(am);
-}
-
-
-
-
 
 // Finds a free slot in the cached environment maps array
 static EnvironmentMap* FindFreeEnvMapSlot(AssetManager* am)
 {
     for (uint32_t i = 0; i < am->env_map_count; i++)
     {
-        if (am->env_map_cache[i].name[0] == '\0')
+        if (!am->env_map_cache[i].active)
         {
             am->env_map_cache[i].id = i;
             return &am->env_map_cache[i];
@@ -375,12 +379,45 @@ static Font* FindFreeFontSlot(AssetManager* am)
 {
     for (uint32_t i = 0; i < am->font_count; i++)
     {
-        if (am->font_cache[i].name[0] == '\0')
+        if (!am->font_cache[i].active)
+        {
+            am->font_cache[i].id = i;
             return &am->font_cache[i];
+        }
     }
 
     if (am->font_count < MAX_CACHED_FONTS)
-        return &am->font_cache[am->font_count++];
+    {
+        Font* f = &am->font_cache[am->font_count];
+        f->id = am->font_count++;
+        return f;
+    }
+
+    return NULL;
+}
+
+
+
+
+
+// Finds a free slot in the cached audio clips array
+static AudioClip* FindFreeAudioSlot(AssetManager* am)
+{
+    for (uint32_t i = 0; i < am->audio_count; i++)
+    {
+        if (!am->audio_cache[i].active)
+        {
+            am->audio_cache[i].id = i;
+            return &am->audio_cache[i];
+        }
+    }
+
+    if (am->audio_count < MAX_AUDIO_CLIPS)
+    {
+        AudioClip* c = &am->audio_cache[am->audio_count];
+        c->id = am->audio_count++;
+        return c;
+    }
 
     return NULL;
 }
@@ -409,6 +446,46 @@ static Material* FindFreeMaterialSlot(AssetManager* am)
     }
     
     return NULL;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// Allocates a slot in the cached meshes array
+Mesh* Asset_AllocateMesh(AssetManager* am)
+{
+    if (!am)
+        return NULL;
+
+    Mesh* m = FindFreeMeshSlot(am);
+    if (m)
+        m->active = true;
+
+    return m;
+}
+
+// Allocates a slot in the cached skinned meshes array
+SkinnedMesh* Asset_AllocateSkinnedMesh(AssetManager* am)
+{
+    if (!am)
+        return NULL;
+
+    SkinnedMesh* m = FindFreeSkinnedMeshSlot(am);
+    if (m)
+        m->active = true;
+
+    return m;
 }
 
 
@@ -513,7 +590,7 @@ Texture* Asset_LoadTexture(AssetManager* am, const char* name, const char* filep
     // Check if the texture is already loaded
     for (uint32_t i = 0; i < am->texture_count; i++)
     {
-        if (am->texture_cache[i].name[0] != '\0')
+        if (am->texture_cache[i].active)
         {
             if (canonical[0] != '\0' && am->texture_source_paths[i])
             {
@@ -548,6 +625,7 @@ Texture* Asset_LoadTexture(AssetManager* am, const char* name, const char* filep
     if (new_text)
     {
         snprintf(new_text->name, sizeof(new_text->name), "%s", name);
+        new_text->active = true;
         new_text->gpu_handle = handle;
         new_text->width = img.width;
         new_text->height = img.height;
@@ -587,13 +665,13 @@ Texture* Asset_LoadTexture(AssetManager* am, const char* name, const char* filep
 // Loads a Cube Map texture from 6 separate images
 Texture* Asset_LoadCubemapTexture(AssetManager* am, const char* name, const char* right, const char* left, const char* top, const char* bottom, const char* front, const char* back)
 {
-    if (!am)
+    if (!am || !name)
         return NULL;
 
     // Check if it's already loaded
     for (uint32_t i = 0; i < am->texture_count; i++)
     {
-        if (strcmp(am->texture_cache[i].name, name) == 0)
+        if (am->texture_cache[i].active && strcmp(am->texture_cache[i].name, name) == 0)
             return &am->texture_cache[i];
     }
 
@@ -642,11 +720,15 @@ Texture* Asset_LoadCubemapTexture(AssetManager* am, const char* name, const char
     for (int i = 0; i < 6; i++)
         Image_Free(&images[i]);
 
+    if (handle.id == 0)
+        return NULL;
+
     // Save to cache
     Texture* new_text = FindFreeTextureSlot(am);
     if (new_text)
     {
         snprintf(new_text->name, sizeof(new_text->name), "%s", name);
+        new_text->active = true;
         new_text->gpu_handle = handle;
         new_text->width = images[0].width;
         new_text->height = images[0].height;
@@ -673,13 +755,13 @@ Texture* Asset_LoadCubemapTexture(AssetManager* am, const char* name, const char
 // Loads an environment map from an HDR file
 EnvironmentMap* Asset_LoadEnvironmentMap(AssetManager* am, const char* filepath)
 {
-    if (!am)
+    if (!am || !filepath)
         return NULL;
 
     // Check if it's already loaded
     for (uint32_t i = 0; i < am->env_map_count; i++)
     {
-        if (strcmp(am->env_map_cache[i].name, filepath) == 0)
+        if (am->env_map_cache[i].active && strcmp(am->env_map_cache[i].name, filepath) == 0)
             return &am->env_map_cache[i];
     }
 
@@ -699,7 +781,10 @@ EnvironmentMap* Asset_LoadEnvironmentMap(AssetManager* am, const char* filepath)
     EnvironmentMap* m = FindFreeEnvMapSlot(am);
     if (m)
     {
+        uint32_t slot_id = m->id;
         memset(m, 0, sizeof(*m));
+        m->id = slot_id;
+        m->active = true;
         snprintf(m->name, sizeof(m->name), "%s", filepath);
         m->gpu_handle = handle;
 
@@ -722,13 +807,13 @@ EnvironmentMap* Asset_LoadEnvironmentMap(AssetManager* am, const char* filepath)
 // Creates an environment map (without IBL features) from 6 standard images
 EnvironmentMap* Asset_LoadEnvironmentMapFromSkybox(AssetManager* am, const char* name, const char* right, const char* left, const char* top, const char* bottom, const char* front, const char* back)
 {
-    if (!am)
+    if (!am || !name)
         return NULL;
 
     // Check if it's already loaded
     for (uint32_t i = 0; i < am->env_map_count; i++)
     {
-        if (strcmp(am->env_map_cache[i].name, name) == 0)
+        if (am->env_map_cache[i].active && strcmp(am->env_map_cache[i].name, name) == 0)
             return &am->env_map_cache[i];
     }
 
@@ -745,7 +830,10 @@ EnvironmentMap* Asset_LoadEnvironmentMapFromSkybox(AssetManager* am, const char*
     EnvironmentMap* m = FindFreeEnvMapSlot(am);
     if (m)
     {
+        uint32_t slot_id = m->id;
         memset(m, 0, sizeof(*m));
+        m->id = slot_id;
+        m->active = true;
         snprintf(m->name, sizeof(m->name), "%s", name);
         m->gpu_handle = handle;
 
@@ -773,22 +861,8 @@ static Font* Asset_LoadFontInternal(AssetManager* am, const char* name, const ch
 
     for (uint32_t i = 0; i < am->font_count; i++)
     {
-        if (strcmp(am->font_cache[i].name, name) == 0)
+        if (am->font_cache[i].active && strcmp(am->font_cache[i].name, name) == 0)
             return &am->font_cache[i];
-    }
-
-    Font* font = FindFreeFontSlot(am);
-    if (!font)
-    {
-        Log_Error("ERROR: Font cache is full");
-        return NULL;
-    }
-
-    Texture* atlas_tex = FindFreeTextureSlot(am);
-    if (!atlas_tex)
-    {
-        Log_Error("ERROR: Texture cache is full while loading font");
-        return NULL;
     }
 
     ImageData atlas = {0};
@@ -802,16 +876,39 @@ static Font* Asset_LoadFontInternal(AssetManager* am, const char* name, const ch
     if (!baked_ok)
         return NULL;
 
+    Font* font = FindFreeFontSlot(am);
+    if (!font)
+    {
+        Image_Free(&atlas);
+        Log_Error("ERROR: Font cache is full");
+        return NULL;
+    }
+
+    Texture* atlas_tex = FindFreeTextureSlot(am);
+    if (!atlas_tex)
+    {
+        Image_Free(&atlas);
+        Log_Error("ERROR: Texture cache is full while loading font");
+        return NULL;
+    }
+
     TextureHandle handle = Render_CreateTexture2D(am->renderer, atlas.pixels, atlas.width, atlas.height, atlas.channels);
     Image_Free(&atlas);
 
+    if (handle.id == 0)
+        return NULL;
+
     snprintf(atlas_tex->name, sizeof(atlas_tex->name), "%s", name);
+    atlas_tex->active = true;
     atlas_tex->gpu_handle = handle;
     atlas_tex->width = baked.atlas_width;
     atlas_tex->height = baked.atlas_height;
     atlas_tex->channels = 4;
 
+    uint32_t font_id = font->id;
     *font = baked;
+    font->id = font_id;
+    font->active = true;
     snprintf(font->name, sizeof(font->name), "%s", name);
     font->texture_atlas = atlas_tex;
 
@@ -865,7 +962,7 @@ Shader* Asset_LoadShader(AssetManager* am, const char* name, const char* vert_pa
     // Check if we already loaded this exact shader
     for (uint32_t i = 0; i < am->shader_count; i++)
     {
-        if (am->shader_cache[i].name[0] != '\0')
+        if (am->shader_cache[i].active)
         {
             if (can_vert[0] != '\0' && can_frag[0] != '\0' && am->shader_vertex_paths[i] && am->shader_fragment_paths[i])
             {
@@ -911,6 +1008,7 @@ Shader* Asset_LoadShader(AssetManager* am, const char* name, const char* vert_pa
         return NULL;
 
     snprintf(new_shad->name, sizeof(new_shad->name), "%s", name);
+    new_shad->active = true;
     new_shad->gpu_handle = new_handle;
 
     if (can_vert[0] != '\0' && can_frag[0] != '\0')
@@ -935,6 +1033,72 @@ Shader* Asset_LoadShader(AssetManager* am, const char* name, const char* vert_pa
     }
 
     return new_shad;
+}
+
+
+
+
+
+
+
+
+
+
+// Loads and caches an audio clip from disk
+AudioClipHandle Asset_LoadAudioClip(AssetManager* am, const char* name, const char* filepath)
+{
+    if (!am || !filepath || filepath[0] == '\0')
+        return (AudioClipHandle){AUDIO_INVALID_HANDLE};
+
+    char canonical[1024] = {0};
+    IO_NormalizePath(filepath, canonical, sizeof(canonical));
+
+    // Check if the clip is already loaded
+    for (uint32_t i = 0; i < am->audio_count; i++)
+    {
+        if (am->audio_cache[i].active)
+        {
+            if (canonical[0] != '\0' && am->audio_source_paths[i])
+            {
+                if (StrEqualsIgnoreCase(am->audio_source_paths[i], canonical))
+                    return am->audio_cache[i].handle;
+            }
+            else if (name && name[0] != '\0' && strcmp(am->audio_cache[i].name, name) == 0)
+            {
+                return am->audio_cache[i].handle;
+            }
+        }
+    }
+
+    AudioClipHandle handle = Audio_LoadClip(filepath);
+    if (handle.id == AUDIO_INVALID_HANDLE)
+        return (AudioClipHandle){AUDIO_INVALID_HANDLE};
+
+    AudioClip* slot = FindFreeAudioSlot(am);
+    if (!slot)
+    {
+        Log_Error("ERROR: Asset Manager out of audio clip cache space.\n");
+        Audio_DestroyClip(handle);
+        return (AudioClipHandle){AUDIO_INVALID_HANDLE};
+    }
+
+    const char* clip_name = (name && name[0] != '\0') ? name : filepath;
+    snprintf(slot->name, sizeof(slot->name), "%s", clip_name);
+    slot->handle = handle;
+    slot->active = true;
+
+    if (canonical[0] != '\0' && slot->id < MAX_AUDIO_CLIPS)
+    {
+        if (am->audio_source_paths[slot->id])
+            free(am->audio_source_paths[slot->id]);
+
+        size_t clen = strlen(canonical) + 1;
+        am->audio_source_paths[slot->id] = (char*)malloc(clen);
+        if (am->audio_source_paths[slot->id])
+            memcpy(am->audio_source_paths[slot->id], canonical, clen);
+    }
+
+    return handle;
 }
 
 
@@ -1002,10 +1166,23 @@ void Asset_UnloadModel(AssetManager* am, Model* model)
     {
         for (uint32_t i = 0; i < model->animation_count; i++)
         {
-            if (model->animations[i]->channels)
-                free(model->animations[i]->channels);
-            
-            free(model->animations[i]);
+            AnimationClip* clip = model->animations[i];
+            if (!clip)
+                continue;
+
+            if (clip->channels)
+            {
+                for (uint32_t c = 0; c < clip->channel_count; c++)
+                {
+                    free(clip->channels[c].positions);
+                    free(clip->channels[c].rotations);
+                    free(clip->channels[c].scales);
+                }
+
+                free(clip->channels);
+            }
+
+            free(clip);
         }
 
         free(model->animations);
@@ -1048,7 +1225,7 @@ void Asset_UnloadModel(AssetManager* am, Model* model)
 // Unloads a mesh from memory
 void Asset_UnloadMesh(AssetManager* am, Mesh* mesh)
 {
-    if (!am || !mesh || mesh->name[0] == '\0')
+    if (!am || !mesh || !mesh->active)
         return;
     
     Render_DestroyMesh(am->renderer, mesh->gpu_handle);
@@ -1056,7 +1233,15 @@ void Asset_UnloadMesh(AssetManager* am, Mesh* mesh)
     if (mesh->vertices) { free(mesh->vertices); mesh->vertices = NULL; }
     if (mesh->indices) { free(mesh->indices); mesh->indices = NULL; }
     
+    mesh->vertex_count = 0;
+    mesh->index_count = 0;
+    mesh->gpu_handle = (MeshHandle){0};
     mesh->name[0] = '\0';
+    mesh->active = false;
+
+    if (mesh == am->builtin_quad) am->builtin_quad = NULL;
+    else if (mesh == am->builtin_cube) am->builtin_cube = NULL;
+    else if (mesh == am->builtin_sphere) am->builtin_sphere = NULL;
 }
 
 
@@ -1071,7 +1256,7 @@ void Asset_UnloadMesh(AssetManager* am, Mesh* mesh)
 // Unloads a mesh from memory
 void Asset_UnloadSkinnedMesh(AssetManager* am, SkinnedMesh* mesh)
 {
-    if (!am || !mesh || mesh->name[0] == '\0')
+    if (!am || !mesh || !mesh->active)
         return;
     
     Render_DestroyMesh(am->renderer, mesh->gpu_handle);
@@ -1079,7 +1264,11 @@ void Asset_UnloadSkinnedMesh(AssetManager* am, SkinnedMesh* mesh)
     if (mesh->vertices) { free(mesh->vertices); mesh->vertices = NULL; }
     if (mesh->indices) { free(mesh->indices); mesh->indices = NULL; }
     
+    mesh->vertex_count = 0;
+    mesh->index_count = 0;
+    mesh->gpu_handle = (MeshHandle){0};
     mesh->name[0] = '\0';
+    mesh->active = false;
 }
 
 
@@ -1094,11 +1283,19 @@ void Asset_UnloadSkinnedMesh(AssetManager* am, SkinnedMesh* mesh)
 // Unloads a texture from memory
 void Asset_UnloadTexture(AssetManager* am, Texture* texture)
 {
-    if (!am || !texture || texture->name[0] == '\0')
+    if (!am || !texture || !texture->active)
         return;
     
     Render_DestroyTexture(am->renderer, texture->gpu_handle);
+    texture->gpu_handle = (TextureHandle){0};
+    texture->width = 0;
+    texture->height = 0;
+    texture->channels = 0;
     texture->name[0] = '\0';
+    texture->active = false;
+
+    if (texture == am->default_texture)
+        am->default_texture = false;
 
     if (texture->id < MAX_CACHED_TEXTURES && am->texture_source_paths[texture->id])
     {
@@ -1119,11 +1316,13 @@ void Asset_UnloadTexture(AssetManager* am, Texture* texture)
 // Unloads environment map from memory
 void Asset_UnloadEnvironmentMap(AssetManager* am, EnvironmentMap* env_map)
 {
-    if (!am || !env_map || env_map->name[0] == '\0')
+    if (!am || !env_map || !env_map->active)
         return;
     
     Render_DestroyEnvironmentMap(am->renderer, env_map->gpu_handle);
+    env_map->gpu_handle = (EnvironmentMapHandle){0};
     env_map->name[0] = '\0';
+    env_map->active = false;
 }
 
 
@@ -1142,9 +1341,13 @@ void Asset_UnloadFont(AssetManager* am, Font* font)
         return;
     
     if (font->texture_atlas)
+    {
         Asset_UnloadTexture(am, font->texture_atlas);
+        font->texture_atlas = NULL;
+    }
     
     font->name[0] = '\0';
+    font->active = false;
 }
 
 
@@ -1159,11 +1362,13 @@ void Asset_UnloadFont(AssetManager* am, Font* font)
 // Unloads a shader from memory
 void Asset_UnloadShader(AssetManager* am, Shader* shader)
 {
-    if (!am || !shader || shader->name[0] == '\0')
+    if (!am || !shader || !shader->active)
         return;
     
     Render_DestroyShader(am->renderer, shader->gpu_handle);
+    shader->gpu_handle = (ShaderHandle){0};
     shader->name[0] = '\0';
+    shader->active = false;
 
     if (shader->id < MAX_CACHED_SHADERS)
     {
@@ -1197,6 +1402,13 @@ void Asset_UnloadMaterial(AssetManager* am, Material* mat)
 
     Render_DestroyMaterial(am->renderer, mat->gpu_handle);
     
+    mat->gpu_handle = (MaterialHandle){0};
+    mat->shader = NULL;
+    mat->albedo_texture = NULL;
+    mat->normal_map = NULL;
+    mat->metallic_map = NULL;
+    mat->roughness_map = NULL;
+    mat->ao_map = NULL;
     mat->active = false;
     mat->name[0] = '\0';
 
@@ -1209,6 +1421,45 @@ void Asset_UnloadMaterial(AssetManager* am, Material* mat)
             am->material_source_paths[mat->id] = NULL;
         }
     }
+}
+
+
+
+
+
+
+
+
+
+
+// Unloads an audio clip from memory
+void Asset_UnloadAudioClip(AssetManager* am, AudioClipHandle clip)
+{
+    if (clip.id == AUDIO_INVALID_HANDLE)
+        return;
+
+    if (am)
+    {
+        for (uint32_t i = 0; i < am->audio_count; i++)
+        {
+            if (am->audio_cache[i].active && am->audio_cache[i].handle.id == clip.id)
+            {
+                Audio_DestroyClip(clip);
+                am->audio_cache[i].active = false;
+                am->audio_cache[i].name[0] = '\0';
+                am->audio_cache[i].handle = (AudioClipHandle){AUDIO_INVALID_HANDLE};
+
+                if (am->audio_cache[i].id < MAX_AUDIO_CLIPS && am->audio_source_paths[am->audio_cache[i].id])
+                {
+                    free(am->audio_source_paths[am->audio_cache[i].id]);
+                    am->audio_source_paths[am->audio_cache[i].id] = NULL;
+                }
+                return;
+            }
+        }
+    }
+
+    Audio_DestroyClip(clip);
 }
 
 
@@ -1269,6 +1520,7 @@ Mesh* Asset_GetBuiltinQuad(AssetManager* am)
     if (m)
     {
         snprintf(m->name, sizeof(m->name), "Default Quad");
+        m->active = true;
         m->gpu_handle = gpu_handle;
 
         m->vertices = heap_vertices;
@@ -1367,6 +1619,7 @@ Mesh* Asset_GetBuiltinCube(AssetManager* am)
     if (m)
     {
         snprintf(m->name, sizeof(m->name), "Default Cube");
+        m->active = true;
         m->gpu_handle = gpu_handle;
 
         m->vertices = heap_vertices;
@@ -1472,6 +1725,7 @@ Mesh* Asset_GetBuiltinSphere(AssetManager* am)
     if (m)
     {
         snprintf(m->name, sizeof(m->name), "Default Sphere");
+        m->active = true;
         m->gpu_handle = gpu_handle;
 
         m->vertices = vertices;
@@ -1513,21 +1767,18 @@ Texture* Asset_GetDefaultTexture(AssetManager* am)
 
     TextureHandle handle = (TextureHandle){ 1 };
 
-    if (am->texture_count < MAX_CACHED_TEXTURES)
+    Texture* t = FindFreeTextureSlot(am);
+    if (t)
     {
-        Texture* t = &am->texture_cache[am->texture_count];
         snprintf(t->name, sizeof(t->name), "Default Texture");
-        t->id = am->texture_count;
+        t->active = true;
         t->gpu_handle = handle;
         t->width = 1;
         t->height = 1;
         t->channels = 4;
 
         am->default_texture = t;
-
-        am->texture_count++;
     }
-
 
     return am->default_texture;
 }
@@ -1578,7 +1829,7 @@ Mesh* Asset_GetMeshByName(AssetManager* am, const char* name)
 
     for (uint32_t i = 0; i < am->mesh_count; i++)
     {
-        if (strcmp(am->mesh_cache[i].name, name) == 0)
+        if (am->mesh_cache[i].active && am->mesh_cache[i].name[0] != '\0' && strcmp(am->mesh_cache[i].name, name) == 0)
             return &am->mesh_cache[i];
     }
 
@@ -1597,7 +1848,7 @@ SkinnedMesh* Asset_GetSkinnedMeshByName(AssetManager* am, const char* name)
 
     for (uint32_t i = 0; i < am->skinned_mesh_count; i++)
     {
-        if (strcmp(am->skinned_mesh_cache[i].name, name) == 0)
+        if (am->skinned_mesh_cache[i].active && am->skinned_mesh_cache[i].name[0] != '\0' && strcmp(am->skinned_mesh_cache[i].name, name) == 0)
             return &am->skinned_mesh_cache[i];
     }
 
@@ -1616,7 +1867,7 @@ Texture* Asset_GetTextureByName(AssetManager* am, const char* name)
 
     for (uint32_t i = 0; i < am->texture_count; i++)
     {
-        if (strcmp(am->texture_cache[i].name, name) == 0)
+        if (am->texture_cache[i].active && am->texture_cache[i].name[0] != '\0' && strcmp(am->texture_cache[i].name, name) == 0)
             return &am->texture_cache[i];
     }
 
@@ -1655,7 +1906,7 @@ Shader* Asset_GetShaderByName(AssetManager* am, const char* name)
 
     for (uint32_t i = 0; i < am->shader_count; i++)
     {
-        if (am->shader_cache[i].name[0] != '\0' && strcmp(am->shader_cache[i].name, name) == 0)
+        if (am->shader_cache[i].active && am->shader_cache[i].name[0] != '\0' && strcmp(am->shader_cache[i].name, name) == 0)
             return &am->shader_cache[i];
     }
 
@@ -1674,11 +1925,30 @@ Font* Asset_GetFontByName(AssetManager* am, const char* name)
 
     for (uint32_t i = 0; i < am->font_count; i++)
     {
-        if (strcmp(am->font_cache[i].name, name) == 0)
+        if (am->font_cache[i].active && am->font_cache[i].name[0] != '\0' && strcmp(am->font_cache[i].name, name) == 0)
             return &am->font_cache[i];
     }
 
     return NULL;
+}
+
+
+
+
+
+// Look up an AudioClip by its string name
+AudioClipHandle Asset_GetAudioClipByName(AssetManager* am, const char* name)
+{
+    if (!am || !name)
+        return (AudioClipHandle){AUDIO_INVALID_HANDLE};
+
+    for (uint32_t i = 0; i < am->audio_count; i++)
+    {
+        if (am->audio_cache[i].active && am->audio_cache[i].name[0] != '\0' && strcmp(am->audio_cache[i].name, name) == 0)
+            return am->audio_cache[i].handle;
+    }
+
+    return (AudioClipHandle){AUDIO_INVALID_HANDLE};
 }
 
 
@@ -1712,11 +1982,15 @@ Texture* Asset_CreateTextureFromMemory(AssetManager* am, const char* name, const
     TextureHandle handle = Render_CreateTexture2D(am->renderer, img.pixels, img.width, img.height, img.channels);
     Image_Free(&img);
 
+    if (handle.id == 0)
+        return Asset_GetDefaultTexture(am);
+
     // Cache it to not load the same texture twice
     Texture* t = FindFreeTextureSlot(am);
     if (t)
     {
         snprintf(t->name, sizeof(t->name), "%s", name);
+        t->active = true;
         t->gpu_handle = handle;
         t->width = img.width;
         t->height = img.height;
@@ -1725,6 +1999,7 @@ Texture* Asset_CreateTextureFromMemory(AssetManager* am, const char* name, const
         return t;
     }
 
+    Render_DestroyTexture(am->renderer, handle);
     return Asset_GetDefaultTexture(am);
 }
 
@@ -1740,13 +2015,13 @@ Texture* Asset_CreateTextureFromMemory(AssetManager* am, const char* name, const
 // Creates a texture from a color
 Texture* Asset_CreateSolidColorTexture(AssetManager* am, const char* name, Color color)
 {
-    if (!am)
+    if (!am || !name)
         return NULL;
 
     // Check if this specific color texture was already generated
     for (uint32_t i = 0; i < am->texture_count; i++)
     {
-        if (strcmp(am->texture_cache[i].name, name) == 0)
+        if (am->texture_cache[i].active && strcmp(am->texture_cache[i].name, name) == 0)
             return &am->texture_cache[i]; 
     }
 
@@ -1768,6 +2043,7 @@ Texture* Asset_CreateSolidColorTexture(AssetManager* am, const char* name, Color
     if (t)
     {
         snprintf(t->name, sizeof(t->name), "%s", name);
+        t->active = true;
         t->gpu_handle = handle;
         t->width = 1;
         t->height = 1;
@@ -1937,6 +2213,7 @@ Mesh* Asset_CreateDynamicMesh(AssetManager* am, uint32_t max_vertices, uint32_t 
     MeshHandle handle = Render_CreateDynamicMesh(am->renderer, max_vertices, max_indices);
 
     snprintf(dynamic_mesh->name, sizeof(dynamic_mesh->name), "Dynamic_Mesh");
+    dynamic_mesh->active = true;
     dynamic_mesh->gpu_handle = handle;
 
     // TODO: Add proper local bounds to dynamic meshes when the renderer gets upgraded
@@ -2015,4 +2292,28 @@ void Asset_UpdateMesh(AssetManager* am, Mesh* mesh, Vertex3D* vertices, uint32_t
 
     RenderMeshUpdate update = { mesh->vertices, mesh->vertex_count, mesh->indices, mesh->index_count };
     Render_UpdateMesh(am->renderer, mesh->gpu_handle, &update);
+}
+
+
+
+
+
+
+
+
+
+
+// Look up an AudioClip's name by its handle
+const char* Asset_GetAudioClipName(AssetManager* am, AudioClipHandle clip)
+{
+    if (!am || clip.id == AUDIO_INVALID_HANDLE)
+        return NULL;
+
+    for (uint32_t i = 0; i < am->audio_count; i++)
+    {
+        if (am->audio_cache[i].active && am->audio_cache[i].handle.id == clip.id)
+            return am->audio_cache[i].name;
+    }
+
+    return NULL;
 }

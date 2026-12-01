@@ -68,6 +68,7 @@ typedef struct Mesh
 
     // Index in asset manager
     uint32_t id;
+    bool active;
 
     // GPU handle
     MeshHandle gpu_handle;
@@ -89,6 +90,7 @@ typedef struct SkinnedMesh
 
     // Index in asset manager
     uint32_t id;
+    bool active;
 
     // GPU handle
     MeshHandle gpu_handle;
@@ -101,6 +103,7 @@ typedef struct Texture
 {
     char name[MAX_NAME_LENGTH];
     uint32_t id;
+    bool active;
     TextureHandle gpu_handle;
     int width, height, channels;
 } Texture;
@@ -112,6 +115,7 @@ typedef struct Shader
 {
     char name[MAX_NAME_LENGTH];
     uint32_t id;
+    bool active;
     ShaderHandle gpu_handle;
 } Shader;
 
@@ -122,6 +126,7 @@ typedef struct EnvironmentMap
 {
     char name[MAX_NAME_LENGTH];
     uint32_t id;
+    bool active;
     EnvironmentMapHandle gpu_handle;
 } EnvironmentMap;
 
