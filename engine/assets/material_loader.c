@@ -66,244 +66,6 @@ static bool StrEqualsIgnoreCase(const char* a, const char* b)
 
 
 
-static bool IsAbsolutePath(const char* path)
-{
-    if (!path || path[0] == '\0')
-    	return false;
-
-    if (path[0] == '/' || path[0] == '\\')
-    	return true;
-
-    if (isalpha((unsigned char)path[0]) && path[1] == ':')
-    	return true;
-
-    return false;
-}
-
-
-
-
-
-
-
-
-
-
-static const char* GetBaseFilename(const char* path)
-{
-    if (!path)
-    	return "";
-
-    const char* last_slash = strrchr(path, '/');
-    const char* last_backslash = strrchr(path, '\\');
-    const char* split = (last_slash > last_backslash) ? last_slash : last_backslash;
-    
-    return split ? split + 1 : path;
-}
-
-
-
-
-
-
-
-
-
-
-static void GetFilenameStem(const char* filepath, char* out_stem, size_t out_size)
-{
-    if (!filepath || !out_stem || out_size == 0)
-    	return;
-
-    const char* base = GetBaseFilename(filepath);
-    snprintf(out_stem, out_size, "%s", base);
-    char* dot = strrchr(out_stem, '.');
-    
-    if (dot)
-    	*dot = '\0';
-}
-
-
-
-
-
-
-
-
-
-
-static void GetDirectoryPath(const char* filepath, char* out_dir, size_t out_size)
-{
-    if (!filepath || !out_dir || out_size == 0)
-    	return;
-
-    snprintf(out_dir, out_size, "%s", filepath);
-    char* last_slash = strrchr(out_dir, '/');
-    char* last_backslash = strrchr(out_dir, '\\');
-    char* split = (last_slash > last_backslash) ? last_slash : last_backslash;
-    
-    if (split)
-        *(split + 1) = '\0';
-    else
-        out_dir[0] = '\0';
-}
-
-
-
-
-
-
-
-
-
-
-static bool FileExists(const char* path)
-{
-    if (!path || path[0] == '\0')
-    	return false;
-
-    FILE* f = fopen(path, "rb");
-    if (f)
-    {
-        fclose(f);
-        return true;
-    }
-    
-    return false;
-}
-
-
-
-
-
-
-
-
-
-
-static void NormalizePath(const char* input, char* output, size_t out_size)
-{
-    if (!input || !output || out_size == 0)
-    	return;
-
-    char temp[1024];
-    size_t in_len = strlen(input);
-
-    if (in_len >= sizeof(temp))
-    	in_len = sizeof(temp) - 1;
-
-
-    // 1. Copy and convert all backslashes to forward slashes
-    for (size_t i = 0; i < in_len; i++)
-    {
-        temp[i] = (input[i] == '\\') ? '/' : input[i];
-    }
-    temp[in_len] = '\0';
-
-
-    // 2. Identify prefix (drive letter "C:/" or root "/")
-    char prefix[8] = {0};
-    size_t prefix_len = 0;
-    const char* start = temp;
-
-    if (isalpha((unsigned char)start[0]) && start[1] == ':')
-    {
-        prefix[0] = start[0];
-        prefix[1] = ':';
-        prefix_len = 2;
-        start += 2;
-
-        if (*start == '/')
-        {
-            prefix[prefix_len++] = '/';
-            start++;
-        }
-
-        prefix[prefix_len] = '\0';
-    }
-    else if (*start == '/')
-    {
-        prefix[0] = '/';
-        prefix[1] = '\0';
-        prefix_len = 1;
-
-        while (*start == '/')
-        	start++;
-    }
-
-
-    // 3. Tokenize by '/' and process segments
-    char* segments[64];
-    int seg_count = 0;
-
-    char buf[1024];
-    snprintf(buf, sizeof(buf), "%s", start);
-
-    char* token = strtok(buf, "/");
-    while (token && seg_count < 64)
-    {
-        if (strcmp(token, ".") == 0 || token[0] == '\0')
-        {
-            // Skip '.' and empty tokens
-        }
-        else if (strcmp(token, "..") == 0)
-        {
-            if (seg_count > 0 && strcmp(segments[seg_count - 1], "..") != 0)
-                seg_count--; // Pop parent segment
-            else if (prefix_len == 0)
-                segments[seg_count++] = token; // Keep leading '..' for relative paths
-        }
-        else
-        {
-            segments[seg_count++] = token;
-        }
-        token = strtok(NULL, "/");
-    }
-
-
-    // 4. Reconstruct normalized path
-    output[0] = '\0';
-    if (prefix_len > 0)
-        snprintf(output, out_size, "%s", prefix);
-
-    size_t cur_len = strlen(output);
-    for (int i = 0; i < seg_count; i++)
-    {
-        if (i > 0 || (prefix_len > 0 && output[cur_len - 1] != '/'))
-        {
-            if (cur_len + 1 < out_size)
-            {
-                output[cur_len++] = '/';
-                output[cur_len] = '\0';
-            }
-        }
-
-        size_t seg_l = strlen(segments[i]);
-
-        if (cur_len + seg_l < out_size)
-        {
-            memcpy(output + cur_len, segments[i], seg_l);
-            cur_len += seg_l;
-            output[cur_len] = '\0';
-        }
-    }
-
-    if (cur_len == 0 && out_size > 1)
-    {
-        output[0] = '.';
-        output[1] = '\0';
-    }
-}
-
-
-
-
-
-
-
-
-
-
 static bool HasDuplicateKeys(const cJSON* item)
 {
     if (!item)
@@ -394,9 +156,9 @@ static Texture* ResolveFileTexture(AssetManager* am, const char* mat_dir, const 
     snprintf(combined, sizeof(combined), "%s%s", mat_dir, rel_path);
 
     char canonical[1024];
-    NormalizePath(combined, canonical, sizeof(canonical));
+    IO_NormalizePath(combined, canonical, sizeof(canonical));
     
-    if (!FileExists(canonical))
+    if (!IO_FileExists(canonical))
         return NULL;
     
     // Check if texture is already loaded with this canonical path
@@ -425,7 +187,7 @@ static Texture* ResolveFileTexture(AssetManager* am, const char* mat_dir, const 
     if (!has_slot && am->texture_count >= MAX_CACHED_TEXTURES)
         return NULL;
     
-    const char* base_name = GetBaseFilename(rel_path);
+    const char* base_name = IO_GetBaseFilename(rel_path);
     Texture* t = Asset_LoadTexture(am, base_name, canonical);
     
     if (!t || t->gpu_handle.id == 0)
@@ -507,11 +269,11 @@ Material* MaterialLoader_Load(AssetManager* am, const char* filepath)
         return NULL;
 
     // Check if file exists
-    if (!FileExists(filepath))
+    if (!IO_FileExists(filepath))
         return NULL;
     
     char canonical_mat_path[1024];
-    NormalizePath(filepath, canonical_mat_path, sizeof(canonical_mat_path));
+    IO_NormalizePath(filepath, canonical_mat_path, sizeof(canonical_mat_path));
     
     // Check if this material is already loaded
     for (uint32_t i = 0; i < am->material_count; i++)
@@ -632,11 +394,11 @@ Material* MaterialLoader_Load(AssetManager* am, const char* filepath)
     }
     else
     {
-        GetFilenameStem(filepath, mat_name, sizeof(mat_name));
+        IO_GetFilenameStem(filepath, mat_name, sizeof(mat_name));
     }
 
     char mat_dir[1024] = {0};
-    GetDirectoryPath(filepath, mat_dir, sizeof(mat_dir));
+    IO_GetDirectoryPath(filepath, mat_dir, sizeof(mat_dir));
 
 
     // Shader validation
@@ -671,7 +433,7 @@ Material* MaterialLoader_Load(AssetManager* am, const char* filepath)
                 return NULL;
             }
             
-            if (vert_item->valuestring[0] == '\0' || frag_item->valuestring[0] == '\0' || IsAbsolutePath(vert_item->valuestring) || IsAbsolutePath(frag_item->valuestring))
+            if (vert_item->valuestring[0] == '\0' || frag_item->valuestring[0] == '\0' || IO_IsAbsolutePath(vert_item->valuestring) || IO_IsAbsolutePath(frag_item->valuestring))
             {
                 cJSON_Delete(root);
                 return NULL;
@@ -802,7 +564,7 @@ Material* MaterialLoader_Load(AssetManager* am, const char* filepath)
 
             if (cJSON_IsString(child))
             {
-                if (child->valuestring[0] == '\0' || IsAbsolutePath(child->valuestring))
+                if (child->valuestring[0] == '\0' || IO_IsAbsolutePath(child->valuestring))
                 {
                     cJSON_Delete(root);
                     return NULL;
@@ -867,10 +629,10 @@ Material* MaterialLoader_Load(AssetManager* am, const char* filepath)
         char can_vert[1024];
         char can_frag[1024];
         
-        NormalizePath(vert_comb, can_vert, sizeof(can_vert));
-        NormalizePath(frag_comb, can_frag, sizeof(can_frag));
+        IO_NormalizePath(vert_comb, can_vert, sizeof(can_vert));
+        IO_NormalizePath(frag_comb, can_frag, sizeof(can_frag));
 
-        if (!FileExists(can_vert) || !FileExists(can_frag))
+        if (!IO_FileExists(can_vert) || !IO_FileExists(can_frag))
         {
             cJSON_Delete(root);
             return NULL;
@@ -909,7 +671,7 @@ Material* MaterialLoader_Load(AssetManager* am, const char* filepath)
             }
 
             char shader_name[256];
-            snprintf(shader_name, sizeof(shader_name), "Shader_%s_%s", GetBaseFilename(vert_item->valuestring), GetBaseFilename(frag_item->valuestring));
+            snprintf(shader_name, sizeof(shader_name), "Shader_%s_%s", IO_GetBaseFilename(vert_item->valuestring), IO_GetBaseFilename(frag_item->valuestring));
             target_shader = Asset_LoadShader(am, shader_name, can_vert, can_frag);
 
             if (!target_shader || target_shader->gpu_handle.id == 0)
@@ -1067,8 +829,8 @@ static void MakePathRelative(const char* base_dir, const char* target_path, char
     char norm_base[1024];
     char norm_target[1024];
 
-    NormalizePath(base_dir, norm_base, sizeof(norm_base));
-    NormalizePath(target_path, norm_target, sizeof(norm_target));
+    IO_NormalizePath(base_dir, norm_base, sizeof(norm_base));
+    IO_NormalizePath(target_path, norm_target, sizeof(norm_target));
 
     size_t b_len = strlen(norm_base);
     if (b_len > 0 && norm_base[b_len - 1] != '/')
@@ -1190,7 +952,7 @@ bool MaterialLoader_Save(AssetManager* am, Material* material, const char* filep
     cJSON_AddStringToObject(root, "name", material->name);
 
     char mat_dir[1024] = {0};
-    GetDirectoryPath(filepath, mat_dir, sizeof(mat_dir));
+    IO_GetDirectoryPath(filepath, mat_dir, sizeof(mat_dir));
 
     if (material->shader == NULL)
     {

@@ -456,114 +456,6 @@ static bool StrEqualsIgnoreCase(const char* a, const char* b)
 
 
 
-// Normalizes a file path
-static void NormalizePath(const char* input, char* output, size_t out_size)
-{
-    if (!input || !output || out_size == 0)
-        return;
-
-    char temp[1024];
-    size_t in_len = strlen(input);
-
-    if (in_len >= sizeof(temp))
-        in_len = sizeof(temp) - 1;
-
-    for (size_t i = 0; i < in_len; i++)
-        temp[i] = (input[i] == '\\') ? '/' : input[i];
-
-    temp[in_len] = '\0';
-
-    char prefix[8] = {0};
-    size_t prefix_len = 0;
-    const char* start = temp;
-
-    if (isalpha((unsigned char)start[0]) && start[1] == ':')
-    {
-        prefix[0] = start[0];
-        prefix[1] = ':';
-        prefix_len = 2;
-        start += 2;
-        if (*start == '/')
-        {
-            prefix[prefix_len++] = '/';
-            start++;
-        }
-        prefix[prefix_len] = '\0';
-    }
-    else if (*start == '/')
-    {
-        prefix[0] = '/';
-        prefix[1] = '\0';
-        prefix_len = 1;
-        while (*start == '/') start++;
-    }
-
-    char* segments[64];
-    int seg_count = 0;
-
-    char buf[1024];
-    snprintf(buf, sizeof(buf), "%s", start);
-
-    char* token = strtok(buf, "/");
-    while (token && seg_count < 64)
-    {
-        if (strcmp(token, ".") == 0 || token[0] == '\0')
-        {
-        }
-        else if (strcmp(token, "..") == 0)
-        {
-            if (seg_count > 0 && strcmp(segments[seg_count - 1], "..") != 0)
-                seg_count--;
-            else if (prefix_len == 0)
-                segments[seg_count++] = token;
-        }
-        else
-        {
-            segments[seg_count++] = token;
-        }
-        token = strtok(NULL, "/");
-    }
-
-    output[0] = '\0';
-    if (prefix_len > 0)
-        snprintf(output, out_size, "%s", prefix);
-
-    size_t cur_len = strlen(output);
-    for (int i = 0; i < seg_count; i++)
-    {
-        if (i > 0 || (prefix_len > 0 && output[cur_len - 1] != '/'))
-        {
-            if (cur_len + 1 < out_size)
-            {
-                output[cur_len++] = '/';
-                output[cur_len] = '\0';
-            }
-        }
-        size_t seg_l = strlen(segments[i]);
-        if (cur_len + seg_l < out_size)
-        {
-            memcpy(output + cur_len, segments[i], seg_l);
-            cur_len += seg_l;
-            output[cur_len] = '\0';
-        }
-    }
-
-    if (cur_len == 0 && out_size > 1)
-    {
-        output[0] = '.';
-        output[1] = '\0';
-    }
-}
-
-
-
-
-
-
-
-
-
-
 // Main model loader function
 Model* Asset_LoadModel(AssetManager* am, const char* name, const char* filepath)
 {
@@ -616,7 +508,7 @@ Texture* Asset_LoadTexture(AssetManager* am, const char* name, const char* filep
 
     char canonical[1024] = {0};
     if (filepath && filepath[0] != '\0')
-        NormalizePath(filepath, canonical, sizeof(canonical));
+        IO_NormalizePath(filepath, canonical, sizeof(canonical));
 
     // Check if the texture is already loaded
     for (uint32_t i = 0; i < am->texture_count; i++)
@@ -966,8 +858,8 @@ Shader* Asset_LoadShader(AssetManager* am, const char* name, const char* vert_pa
 
     if (vert_path && frag_path && vert_path[0] != '\0' && frag_path[0] != '\0')
     {
-        NormalizePath(vert_path, can_vert, sizeof(can_vert));
-        NormalizePath(frag_path, can_frag, sizeof(can_frag));
+        IO_NormalizePath(vert_path, can_vert, sizeof(can_vert));
+        IO_NormalizePath(frag_path, can_frag, sizeof(can_frag));
     }
 
     // Check if we already loaded this exact shader

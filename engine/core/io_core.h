@@ -1,6 +1,7 @@
 #ifndef CORE_IO_H
 #define CORE_IO_H
 
+#include <stdbool.h>
 #include "log_core.h"
 
 
@@ -11,6 +12,27 @@ char* IO_ReadTextFile(const char* filepath);
 // Reads an entire file as binary. out_size received the byte count (not including a terminator)
 // The caller is responsible for calling free() on the returned pointer
 unsigned char* IO_ReadBinaryFile(const char* filepath, int* out_size);
+
+// Determines whether a file in the given path exists or not
+bool IO_FileExists(const char* filepath);
+
+// Returns whether a given path is an absolute path or not
+bool IO_IsAbsolutePath(const char* path);
+
+// Gets the files extension
+const char* IO_GetFileExtension(const char* filepath);
+
+// Returns the base file name of a given path
+const char* IO_GetBaseFilename(const char* filepath);
+
+// Returns the file name step (the file withou the extension) in out_stem
+void IO_GetFilenameStem(const char* filepath, char* out_stem, size_t out_size);
+
+// Returns the directory path in out_dir
+void IO_GetDirectoryPath(const char* filepath, char* out_dir, size_t out_size);
+
+// Normalizes a path into a common format
+void IO_NormalizePath(const char* input, char* output, size_t out_size);
 
 
 #endif
