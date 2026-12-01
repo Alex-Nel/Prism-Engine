@@ -108,8 +108,8 @@ namespace Prism
         return Prism::Shader(h);
     }
     
-    AudioClip AssetManager::LoadAudio(const std::string& filepath) {
-        ::AudioClipHandle raw_handle = ::Audio_LoadClip(filepath.c_str());
+    AudioClip AssetManager::LoadAudioClip(const std::string& name, const std::string& filepath) {
+        ::AudioClipHandle raw_handle = ::Asset_LoadAudioClip(s_asset_manager, name.c_str(), filepath.c_str());
         return Prism::AudioClip(raw_handle.id);
     }
 
@@ -142,6 +142,11 @@ namespace Prism
 
     Font AssetManager::GetFontByName(const std::string& name) {
         return Prism::Font(::Asset_GetFontByName(s_asset_manager, name.c_str()));
+    }
+
+    AudioClip AssetManager::GetAudioClipByName(const std::string& name) {
+        ::AudioClipHandle raw_handle = ::Asset_GetAudioClipByName(s_asset_manager, name.c_str());
+        return Prism::AudioClip(raw_handle.id);
     }
 
 
@@ -180,7 +185,7 @@ namespace Prism
 
     void AssetManager::UnloadAudioClip(AudioClip clip) {
         ::AudioClipHandle raw_handle = { clip.GetID() };
-        ::Audio_DestroyClip(raw_handle);
+        ::Asset_UnloadAudioClip(s_asset_manager, raw_handle);
     }
 
 

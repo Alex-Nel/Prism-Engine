@@ -8,18 +8,18 @@
 
 
 
-typedef struct AudioClip
+typedef struct AudioClipInstance
 {
     ma_sound sound;
     bool active;
-} AudioClip;
+} AudioClipInstance;
 
 
 
 typedef struct AudioBackend
 {
     ma_engine engine;
-    AudioClip clip_pool[MAX_AUDIO_CLIPS];
+    AudioClipInstance clip_pool[MAX_AUDIO_CLIPS];
 } AudioBackend;
 
 
@@ -102,7 +102,7 @@ void Audio_Stop(AudioClipHandle clip)
     if (!backend || clip.id == 0 || clip.id >= MAX_AUDIO_CLIPS)
         return;
 
-    AudioClip* audio = &backend->clip_pool[clip.id];
+    AudioClipInstance* audio = &backend->clip_pool[clip.id];
     if (audio->active)
         ma_sound_stop(&audio->sound);
 }
@@ -119,7 +119,7 @@ void Audio_StopAll(void)
     // Loop through our entire managed pool
     for (uint32_t i = 1; i < MAX_AUDIO_CLIPS; i++) 
     {
-        AudioClip* audio = &backend->clip_pool[i];
+        AudioClipInstance* audio = &backend->clip_pool[i];
         
         // If the clip exists and is currently playing, stop it
         if (audio->active && ma_sound_is_playing(&audio->sound)) 
@@ -142,7 +142,7 @@ bool Audio_IsPlaying(AudioClipHandle clip)
     if (!backend || clip.id == 0 || clip.id >= MAX_AUDIO_CLIPS)
         return false;
 
-    AudioClip* audio = &backend->clip_pool[clip.id];
+    AudioClipInstance* audio = &backend->clip_pool[clip.id];
     if (audio->active)
         return ma_sound_is_playing(&audio->sound);
 
@@ -206,7 +206,7 @@ void Audio_DestroyClip(AudioClipHandle clip)
 {
     if (!backend || clip.id == 0 || clip.id >= MAX_AUDIO_CLIPS) return;
 
-    AudioClip* audio = &backend->clip_pool[clip.id];
+    AudioClipInstance* audio = &backend->clip_pool[clip.id];
     if (audio->active)
     {
         ma_sound_uninit(&audio->sound);
@@ -223,7 +223,7 @@ void Audio_Play(AudioClipHandle clip, float volume, bool loop)
 {
     if (!backend || clip.id == 0 || clip.id >= MAX_AUDIO_CLIPS) return;
 
-    AudioClip* audio = &backend->clip_pool[clip.id];
+    AudioClipInstance* audio = &backend->clip_pool[clip.id];
     if (audio->active)
     {
         // Reset the sound to the beginning, set parameters, and play!
@@ -258,7 +258,7 @@ void Audio_SetSourcePosition(AudioClipHandle clip, Vector3 position)
 {
     if (!backend || clip.id == 0) return;
 
-    AudioClip* audio = &backend->clip_pool[clip.id];
+    AudioClipInstance* audio = &backend->clip_pool[clip.id];
     if (audio->active)
         ma_sound_set_position(&audio->sound, position.x, position.y, position.z);
 }
@@ -272,7 +272,7 @@ void Audio_SetSourceDistances(AudioClipHandle clip, float min_dist, float max_di
 {
     if (!backend || clip.id == 0) return;
 
-    AudioClip* audio = &backend->clip_pool[clip.id];
+    AudioClipInstance* audio = &backend->clip_pool[clip.id];
     if (audio->active)
     {
         ma_sound_set_min_distance(&audio->sound, min_dist);
@@ -289,7 +289,7 @@ void Audio_SetSpatial(AudioClipHandle clip, bool is_spatial)
 {
     if (!backend || clip.id == 0) return;
     
-    AudioClip* audio = &backend->clip_pool[clip.id];
+    AudioClipInstance* audio = &backend->clip_pool[clip.id];
     if (audio->active)
         ma_sound_set_spatialization_enabled(&audio->sound, is_spatial);
 }

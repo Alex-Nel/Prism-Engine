@@ -58,7 +58,7 @@ namespace Prism
         static Model LoadModel(const std::string& name, const std::string& filepath);
         static Material LoadMaterial(const std::string& filepath);
         static Shader LoadShader(const std::string& name, const std::string& vertPath, const std::string& fragPath);
-        static AudioClip LoadAudio(const std::string& filepath);
+        static AudioClip LoadAudioClip(const std::string& name, const std::string& filepath);
 
         static Model GetModelByName(const std::string& name);
         static Mesh GetMeshByName(const std::string& name);
@@ -66,6 +66,7 @@ namespace Prism
         static Texture GetTextureByName(std::string name);
         static Material GetMaterialByName(std::string name);
         static Font GetFontByName(const std::string& name);
+        static AudioClip GetAudioClipByName(const std::string& name);
 
 
 

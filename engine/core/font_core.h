@@ -17,6 +17,8 @@
 typedef struct Font
 {
 	char name[256];
+	uint32_t id;
+	bool active;
 
 	// The texture atlas (NULL until it's uploaded)
 	Texture* texture_atlas;
