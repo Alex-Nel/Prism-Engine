@@ -858,7 +858,11 @@ static void ModelLoader_ProcessAnimations(const struct aiScene* scene, Model* ne
         struct aiAnimation* ai_anim = scene->mAnimations[a];
         AnimationClip* clip = malloc(sizeof(AnimationClip));
 
-        snprintf(clip->name, sizeof(clip->name), "%s", ai_anim->mName.data);
+        if (ai_anim->mName.data[0] != '\0')
+            snprintf(clip->name, sizeof(clip->name), "%s", ai_anim->mName.data);
+        else
+            snprintf(clip->name, sizeof(clip->name), "Anim_%u", a);
+        
         clip->duration_ticks = (float)ai_anim->mDuration;
 
         if (ai_anim->mTicksPerSecond != 0)

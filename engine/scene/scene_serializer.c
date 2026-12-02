@@ -185,6 +185,162 @@ static double GetJsonNumber(cJSON* obj, const char* key, double fallback)
 
 
 
+// --- Built-in & Sub-Asset Reference Helpers ---
+
+static const char* BuiltinIdToString(BuiltinAssetId id)
+{
+    switch (id)
+    {
+        case BUILTIN_ASSET_QUAD:            return "quad";
+        case BUILTIN_ASSET_CUBE:            return "cube";
+        case BUILTIN_ASSET_SPHERE:          return "sphere";
+        case BUILTIN_ASSET_DEFAULT_TEXTURE: return "default_texture";
+        default:                            return NULL;
+    }
+}
+
+
+
+static void SaveTextureRef(cJSON* obj, const char* key, const char* builtin_key, const Texture* tex)
+{
+    if (!obj || !tex)
+        return;
+
+    const char* btag = BuiltinIdToString(tex->builtin_id);
+    if (btag && builtin_key)
+        cJSON_AddStringToObject(obj, builtin_key, btag);
+
+    if (tex->name[0] != '\0')
+        cJSON_AddStringToObject(obj, key, tex->name);
+}
+
+
+
+static Texture* LoadTextureRef(AssetManager* am, cJSON* obj, const char* key, const char* builtin_key)
+{
+    if (!am || !obj)
+        return NULL;
+
+    if (builtin_key)
+    {
+        const char* btag = GetJsonString(obj, builtin_key);
+        if (btag && strcmp(btag, "default_texture") == 0)
+            return Asset_GetDefaultTexture(am);
+    }
+
+    const char* name = GetJsonString(obj, key);
+    return name ? Asset_GetTextureByName(am, name) : NULL;
+}
+
+
+
+static void SaveMeshRef(cJSON* obj, AssetManager* am, const Mesh* mesh, const SkinnedMesh* skinned)
+{
+    if (!obj)
+        return;
+
+    if (mesh)
+    {
+        const char* btag = BuiltinIdToString(mesh->builtin_id);
+        if (btag)
+            cJSON_AddStringToObject(obj, "mesh_builtin", btag);
+
+        if (mesh->name[0] != '\0')
+            cJSON_AddStringToObject(obj, "mesh_name", mesh->name);
+
+        if (!btag && am)
+        {
+            uint32_t node_idx = 0;
+            Model* owner = Asset_FindModelByMesh(am, mesh, NULL, &node_idx);
+            if (owner)
+            {
+                cJSON_AddStringToObject(obj, "model_name", owner->name);
+                cJSON_AddNumberToObject(obj, "model_mesh_index", node_idx);
+            }
+        }
+    }
+    else if (skinned)
+    {
+        if (skinned->name[0] != '\0')
+            cJSON_AddStringToObject(obj, "mesh_name", skinned->name);
+
+        if (am)
+        {
+            uint32_t node_idx = 0;
+            Model* owner = Asset_FindModelByMesh(am, NULL, skinned, &node_idx);
+            if (owner)
+            {
+                cJSON_AddStringToObject(obj, "model_name", owner->name);
+                cJSON_AddNumberToObject(obj, "model_mesh_index", node_idx);
+            }
+        }
+    }
+}
+
+
+
+static Mesh* LoadStaticMeshRef(AssetManager* am, cJSON* obj)
+{
+    if (!am || !obj)
+        return NULL;
+
+    const char* btag = GetJsonString(obj, "mesh_builtin");
+    if (btag)
+    {
+        if (strcmp(btag, "quad") == 0)   return Asset_GetBuiltinQuad(am);
+        if (strcmp(btag, "cube") == 0)   return Asset_GetBuiltinCube(am);
+        if (strcmp(btag, "sphere") == 0) return Asset_GetBuiltinSphere(am);
+    }
+
+    const char* model_name = GetJsonString(obj, "model_name");
+    cJSON* idx_json = cJSON_GetObjectItemCaseSensitive(obj, "model_mesh_index");
+    if (model_name && idx_json && cJSON_IsNumber(idx_json))
+    {
+        Model* owner = Asset_GetModelByName(am, model_name);
+        uint32_t idx = (uint32_t)idx_json->valueint;
+        if (owner && idx < owner->node_count && !owner->nodes[idx].is_skinned && owner->nodes[idx].mesh)
+            return owner->nodes[idx].mesh;
+    }
+
+    const char* mesh_name = GetJsonString(obj, "mesh_name");
+    return mesh_name ? Asset_GetMeshByName(am, mesh_name) : NULL;
+}
+
+
+
+static SkinnedMesh* LoadSkinnedMeshRef(AssetManager* am, cJSON* obj)
+{
+    if (!am || !obj)
+        return NULL;
+
+    const char* model_name = GetJsonString(obj, "model_name");
+    cJSON* idx_json = cJSON_GetObjectItemCaseSensitive(obj, "model_mesh_index");
+    if (model_name && idx_json && cJSON_IsNumber(idx_json))
+    {
+        Model* owner = Asset_GetModelByName(am, model_name);
+        uint32_t idx = (uint32_t)idx_json->valueint;
+        if (owner && idx < owner->node_count && owner->nodes[idx].is_skinned && owner->nodes[idx].skinned_mesh)
+            return owner->nodes[idx].skinned_mesh;
+    }
+
+    const char* mesh_name = GetJsonString(obj, "mesh_name");
+    return mesh_name ? Asset_GetSkinnedMeshByName(am, mesh_name) : NULL;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // --- Material Serialization Helpers ---
 
 static void SaveMaterialData(cJSON* comp_obj, Material* mat)
@@ -203,8 +359,7 @@ static void SaveMaterialData(cJSON* comp_obj, Material* mat)
     cJSON_AddNumberToObject(mat_obj, "metallic_factor", mat->properties.metallic_factor);
     cJSON_AddNumberToObject(mat_obj, "roughness_factor", mat->properties.roughness_factor);
     
-    if (mat->albedo_texture && mat->albedo_texture->name[0] != '\0')
-        cJSON_AddStringToObject(mat_obj, "albedo_texture", mat->albedo_texture->name);
+    SaveTextureRef(mat_obj, "albedo_texture", "albedo_builtin", mat->albedo_texture);
     if (mat->normal_map && mat->normal_map->name[0] != '\0')
         cJSON_AddStringToObject(mat_obj, "normal_map", mat->normal_map->name);
     if (mat->metallic_map && mat->metallic_map->name[0] != '\0')
@@ -242,11 +397,20 @@ static bool MaterialMatchesJson(const Material* mat, cJSON* mat_obj)
         return false;
     }
     
-    const char* alb_name = GetJsonString(mat_obj, "albedo_texture");
-    if (alb_name && alb_name[0] != '\0')
+    const char* alb_builtin = GetJsonString(mat_obj, "albedo_builtin");
+    if (alb_builtin && strcmp(alb_builtin, "default_texture") == 0)
     {
-        if (!TextureMatchesName(mat->albedo_texture, alb_name))
+        if (!mat->albedo_texture || mat->albedo_texture->builtin_id != BUILTIN_ASSET_DEFAULT_TEXTURE)
             return false;
+    }
+    else
+    {
+        const char* alb_name = GetJsonString(mat_obj, "albedo_texture");
+        if (alb_name && alb_name[0] != '\0')
+        {
+            if (!TextureMatchesName(mat->albedo_texture, alb_name))
+                return false;
+        }
     }
 
     if (!TextureMatchesName(mat->normal_map, GetJsonString(mat_obj, "normal_map")) ||
@@ -316,9 +480,7 @@ static Material* LoadMaterialData(AssetManager* am, cJSON* comp_obj, bool create
         const char* shader_name = GetJsonString(mat_obj, "shader_name");
         if (shader_name)
             shader = Asset_GetShaderByName(am, shader_name);
-        const char* alb_name = GetJsonString(mat_obj, "albedo_texture");
-        if (alb_name)
-            albedo = Asset_GetTextureByName(am, alb_name);
+        albedo = LoadTextureRef(am, mat_obj, "albedo_texture", "albedo_builtin");
         const char* nrm_name = GetJsonString(mat_obj, "normal_map");
         if (nrm_name)
             normal = Asset_GetTextureByName(am, nrm_name);
@@ -952,9 +1114,7 @@ bool Scene_Save(Scene* scene, const char* filepath)
             cJSON_AddBoolToObject(comp_obj, "casts_shadows", r->casts_shadows);
             cJSON_AddBoolToObject(comp_obj, "receives_shadows", r->receives_shadows);
 
-            if (r->mesh)
-                cJSON_AddStringToObject(comp_obj, "mesh_name", r->mesh->name);
-            
+            SaveMeshRef(comp_obj, am, r->mesh, NULL);
             SaveMaterialData(comp_obj, r->material);
         }
 
@@ -968,9 +1128,7 @@ bool Scene_Save(Scene* scene, const char* filepath)
             cJSON_AddBoolToObject(comp_obj, "receives_shadows", r->receives_shadows);
             cJSON_AddNumberToObject(comp_obj, "root_animator_entity_id", r->root_animator_entity_id);
 
-            if (r->mesh)
-                cJSON_AddStringToObject(comp_obj, "mesh_name", r->mesh->name);
-            
+            SaveMeshRef(comp_obj, am, NULL, r->mesh);
             SaveMaterialData(comp_obj, r->material);
         }
 
@@ -1015,7 +1173,7 @@ bool Scene_Save(Scene* scene, const char* filepath)
                 cJSON_AddNumberToObject(comp_obj, "radius", c->radius);
             else if (c->type == COLLIDER_MESH && c->mesh_ptr)
             {
-                cJSON_AddStringToObject(comp_obj, "mesh_name", c->mesh_ptr->name);
+                SaveMeshRef(comp_obj, am, c->mesh_ptr, NULL);
                 cJSON_AddItemToObject(comp_obj, "mesh_scale", SaveVec3(c->mesh_scale));
             }
         }
@@ -1206,8 +1364,7 @@ bool Scene_Save(Scene* scene, const char* filepath)
             UIImageComponent* image = Entity_GetUIImage((Entity){i, scene});
             cJSON* comp_obj = cJSON_AddObjectToObject(entity_obj, "ui_image");
             cJSON_AddBoolToObject(comp_obj, "active", image->is_active);
-            if (image->texture)
-                cJSON_AddStringToObject(comp_obj, "texture_name", image->texture->name);
+            SaveTextureRef(comp_obj, "texture_name", "texture_builtin", image->texture);
             cJSON_AddItemToObject(comp_obj, "color", SaveColor(image->color));
             cJSON_AddBoolToObject(comp_obj, "raycast_target", image->raycast_target);
         }
@@ -1286,7 +1443,7 @@ bool Scene_Save(Scene* scene, const char* filepath)
 
     // Clean up memory
     free(json_string);
-    return true;
+    return ok;
 }
 
 
@@ -1474,10 +1631,7 @@ bool Scene_Load(Scene* scene, const char* filepath)
                 r->casts_shadows = GetJsonBool(comp_obj, "casts_shadows", true);
                 r->receives_shadows = GetJsonBool(comp_obj, "receives_shadows", true);
 
-                const char* mesh_name = GetJsonString(comp_obj, "mesh_name");
-                if (mesh_name)
-                    r->mesh = Asset_GetMeshByName(am, mesh_name);
-                
+                r->mesh = LoadStaticMeshRef(am, comp_obj);
                 r->material = LoadMaterialData(am, comp_obj, true);
             }
         }
@@ -1496,10 +1650,7 @@ bool Scene_Load(Scene* scene, const char* filepath)
                 r->receives_shadows = GetJsonBool(comp_obj, "receives_shadows", true);
                 r->root_animator_entity_id = (uint32_t)GetJsonNumber(comp_obj, "root_animator_entity_id", id);
 
-                const char* mesh_name = GetJsonString(comp_obj, "mesh_name");
-                if (mesh_name)
-                    r->mesh = Asset_GetSkinnedMeshByName(am, mesh_name);
-                
+                r->mesh = LoadSkinnedMeshRef(am, comp_obj);
                 r->material = LoadMaterialData(am, comp_obj, true);
             }
         }
@@ -1575,10 +1726,9 @@ bool Scene_Load(Scene* scene, const char* filepath)
                 }
                 else if (type == COLLIDER_MESH)
                 {
-                    const char* mesh_name = GetJsonString(comp_obj, "mesh_name");
-                    if (mesh_name)
+                    Mesh* mesh_ptr = LoadStaticMeshRef(am, comp_obj);
+                    if (mesh_ptr)
                     {
-                        Mesh* mesh_ptr = Asset_GetMeshByName(am, mesh_name);
                         Entity_AddColliderMesh(e);
                         ColliderComponent* c = Entity_GetCollider(e);
                         c->is_trigger = is_trigger;
@@ -1589,28 +1739,25 @@ bool Scene_Load(Scene* scene, const char* filepath)
                         if (mesh_scale_json)
                             c->mesh_scale = LoadVec3(mesh_scale_json);
 
-                        if (mesh_ptr)
+                        Transform* t = &e.scene->transforms[e.id];
+                        if (is_convex)
                         {
-                            Transform* t = &e.scene->transforms[e.id];
-                            if (is_convex)
-                            {
-                                c->physics_handle = Physics_CreateConvexCollider(
-                                    e.scene->physics_world, e.id, t->local_position,
-                                    mesh_ptr->vertices, sizeof(Vertex3D), mesh_ptr->vertex_count, is_trigger
-                                );
-                            }
-                            else
-                            {
-                                c->physics_handle = Physics_CreateMeshCollider(
-                                    e.scene->physics_world, e.id, t->local_position,
-                                    mesh_ptr->vertices, sizeof(Vertex3D), mesh_ptr->vertex_count,
-                                    mesh_ptr->indices, mesh_ptr->index_count, is_trigger
-                                );
-                            }
-
-                            Physics_SetBodyScale(c->physics_handle, t->local_scale);
-                            Physics_SetBodyRotation(c->physics_handle, t->local_rotation);
+                            c->physics_handle = Physics_CreateConvexCollider(
+                                e.scene->physics_world, e.id, t->local_position,
+                                mesh_ptr->vertices, sizeof(Vertex3D), mesh_ptr->vertex_count, is_trigger
+                            );
                         }
+                        else
+                        {
+                            c->physics_handle = Physics_CreateMeshCollider(
+                                e.scene->physics_world, e.id, t->local_position,
+                                mesh_ptr->vertices, sizeof(Vertex3D), mesh_ptr->vertex_count,
+                                mesh_ptr->indices, mesh_ptr->index_count, is_trigger
+                            );
+                        }
+
+                        Physics_SetBodyScale(c->physics_handle, t->local_scale);
+                        Physics_SetBodyRotation(c->physics_handle, t->local_rotation);
                     }
                 }
 
@@ -1899,10 +2046,7 @@ bool Scene_Load(Scene* scene, const char* filepath)
         if (mask & COMPONENT_UI_IMAGE)
         {
             cJSON* comp_obj = cJSON_GetObjectItemCaseSensitive(entity_json, "ui_image");
-            Texture* tex = NULL;
-            const char* tex_name = GetJsonString(comp_obj, "texture_name");
-            if (tex_name && am)
-                tex = Asset_GetTextureByName(am, tex_name);
+            Texture* tex = LoadTextureRef(am, comp_obj, "texture_name", "texture_builtin");
 
             Entity_AddUIImage(e);
             UIImageComponent* image = Entity_GetUIImage(e);
