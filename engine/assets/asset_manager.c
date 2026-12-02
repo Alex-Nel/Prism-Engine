@@ -507,32 +507,6 @@ SkinnedMesh* Asset_AllocateSkinnedMesh(AssetManager* am)
 
 
 
-// Compares two strings while ignoring their case
-static bool StrEqualsIgnoreCase(const char* a, const char* b)
-{
-    if (!a || !b)
-        return false;
-
-    while (*a && *b)
-    {
-        if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
-            return false;
-        a++;
-        b++;
-    }
-
-    return (*a == '\0' && *b == '\0');
-}
-
-
-
-
-
-
-
-
-
-
 // Main model loader function
 Model* Asset_LoadModel(AssetManager* am, const char* name, const char* filepath)
 {
@@ -594,7 +568,7 @@ Texture* Asset_LoadTexture(AssetManager* am, const char* name, const char* filep
         {
             if (canonical[0] != '\0' && am->texture_source_paths[i])
             {
-                if (StrEqualsIgnoreCase(am->texture_source_paths[i], canonical))
+                if (IO_StrEqualsIgnoreCase(am->texture_source_paths[i], canonical))
                     return &am->texture_cache[i];
             }
             else if (canonical[0] == '\0' && strcmp(am->texture_cache[i].name, name) == 0)
@@ -905,12 +879,11 @@ static Font* Asset_LoadFontInternal(AssetManager* am, const char* name, const ch
     atlas_tex->height = baked.atlas_height;
     atlas_tex->channels = 4;
 
-    uint32_t font_id = font->id;
+    baked.id = font->id;
+    baked.active = true;
+    snprintf(baked.name, sizeof(baked.name), "%s", name);
+    baked.texture_atlas = atlas_tex;
     *font = baked;
-    font->id = font_id;
-    font->active = true;
-    snprintf(font->name, sizeof(font->name), "%s", name);
-    font->texture_atlas = atlas_tex;
 
     return font;
 }
@@ -966,7 +939,7 @@ Shader* Asset_LoadShader(AssetManager* am, const char* name, const char* vert_pa
         {
             if (can_vert[0] != '\0' && can_frag[0] != '\0' && am->shader_vertex_paths[i] && am->shader_fragment_paths[i])
             {
-                if (StrEqualsIgnoreCase(am->shader_vertex_paths[i], can_vert) && StrEqualsIgnoreCase(am->shader_fragment_paths[i], can_frag))
+                if (IO_StrEqualsIgnoreCase(am->shader_vertex_paths[i], can_vert) && IO_StrEqualsIgnoreCase(am->shader_fragment_paths[i], can_frag))
                     return &am->shader_cache[i];
             }
             else if (can_vert[0] == '\0' && strcmp(am->shader_cache[i].name, name) == 0)
@@ -1060,7 +1033,7 @@ AudioClipHandle Asset_LoadAudioClip(AssetManager* am, const char* name, const ch
         {
             if (canonical[0] != '\0' && am->audio_source_paths[i])
             {
-                if (StrEqualsIgnoreCase(am->audio_source_paths[i], canonical))
+                if (IO_StrEqualsIgnoreCase(am->audio_source_paths[i], canonical))
                     return am->audio_cache[i].handle;
             }
             else if (name && name[0] != '\0' && strcmp(am->audio_cache[i].name, name) == 0)

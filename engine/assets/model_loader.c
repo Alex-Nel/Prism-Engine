@@ -11,36 +11,10 @@
 
 #include "model_loader.h"
 #include "asset_manager.h"
+#include "core/io_core.h"
 #include "core/mesh_core.h"
 #include "core/log_core.h"
 #include "render/render.h"
-
-
-
-
-
-// Checks if two strings are equal while being case-insensitive
-static bool StrEqualsIgnoreCase(const char* a, const char* b)
-{
-    if (!a || !b)
-    	return false;
-    
-    while (*a && *b)
-    {
-        if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
-            return false;
-        
-        a++;
-        b++;
-    }
-    
-    return (*a == '\0' && *b == '\0');
-}
-
-
-
-
-
 
 
 
@@ -58,17 +32,17 @@ ModelFormat ModelLoader_DetectFormat(const char* filepath)
 
     if (ext[0] == '\0')
         return MODEL_FORMAT_UNKNOWN;
-    if (StrEqualsIgnoreCase(ext, ".obj"))
+    if (IO_StrEqualsIgnoreCase(ext, ".obj"))
         return MODEL_FORMAT_OBJ;
-    if (StrEqualsIgnoreCase(ext, ".fbx"))
+    if (IO_StrEqualsIgnoreCase(ext, ".fbx"))
         return MODEL_FORMAT_FBX;
-    if (StrEqualsIgnoreCase(ext, ".stl"))
+    if (IO_StrEqualsIgnoreCase(ext, ".stl"))
         return MODEL_FORMAT_STL;
-    if (StrEqualsIgnoreCase(ext, ".gltf"))
+    if (IO_StrEqualsIgnoreCase(ext, ".gltf"))
         return MODEL_FORMAT_GLTF;
-    if (StrEqualsIgnoreCase(ext, ".glb"))
+    if (IO_StrEqualsIgnoreCase(ext, ".glb"))
         return MODEL_FORMAT_GLB;
-    if (StrEqualsIgnoreCase(ext, ".dae"))
+    if (IO_StrEqualsIgnoreCase(ext, ".dae"))
         return MODEL_FORMAT_DAE;
     
     return MODEL_FORMAT_UNKNOWN;
@@ -401,36 +375,24 @@ static Texture* ModelLoader_ResolveAssimpTexture(AssetManager* am, const struct 
     // Try importing textures from each candidate path
     for (int i = 0; i < candidate_count; i++)
     {
-        // Normalize backslashes to forward slashes
-        for (char* p = candidate_paths[i]; *p; p++)
-        {
-            if (*p == '\\')
-            	*p = '/';
-        }
+        char normalized[1024];
+        IO_NormalizePath(candidate_paths[i], normalized, sizeof(normalized));
 
         // Test file existence
-        FILE* f = fopen(candidate_paths[i], "rb");
-        if (f)
-        {
-            fclose(f);
-            return Asset_LoadTexture(am, clean_filename, candidate_paths[i]);
-        }
+        if (IO_FileExists(normalized))
+            return Asset_LoadTexture(am, clean_filename, normalized);
 
         // .dds -> .png fallback check
-        char* dds_ext = strstr(candidate_paths[i], ".dds");
+        char* dds_ext = strstr(normalized, ".dds");
         if (!dds_ext)
-       	{
-       		dds_ext = strstr(candidate_paths[i], ".DDS");
-       	}
+       		dds_ext = strstr(normalized, ".DDS");
+
         if (dds_ext)
         {
             memcpy(dds_ext, ".png", 4);
-            FILE* f_png = fopen(candidate_paths[i], "rb");
-            if (f_png)
-            {
-                fclose(f_png);
-                return Asset_LoadTexture(am, clean_filename, candidate_paths[i]);
-            }
+            
+            if (IO_FileExists(normalized))
+                return Asset_LoadTexture(am, clean_filename, normalized);
         }
     }
 

@@ -48,6 +48,9 @@ typedef struct ImageDataFloat
 // Loads an HDR image from disk into CPU RAM
 ImageDataFloat Image_LoadFloat(const char* filepath, bool inverted);
 
+// Loads an HDR image from a raw memory buffer
+ImageDataFloat Image_LoadFloatFromMemory(const unsigned char* buffer, int length, bool inverted);
+
 // Frees the CPU RAM of an HDR image
 void Image_FreeFloat(ImageDataFloat* data);
 

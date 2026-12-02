@@ -259,13 +259,7 @@ static bool Font_BakeFileWith(Font* font, const char* filepath, float pixel_heig
 	if (!data)
 		return false;
 
-	const char* name = filepath;
-	const char* slash = strrchr(filepath, '/');
-	const char* bslash = strrchr(filepath, '\\');
-	if (bslash && (!slash || bslash > slash))
-		slash = bslash;
-	if (slash)
-		name = slash + 1;
+	const char* name = IO_GetBaseFilename(filepath);
 
 	bool ok = false;
 	if (sdf)
