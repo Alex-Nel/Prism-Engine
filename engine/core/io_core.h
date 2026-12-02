@@ -34,5 +34,8 @@ void IO_GetDirectoryPath(const char* filepath, char* out_dir, size_t out_size);
 // Normalizes a path into a common format
 void IO_NormalizePath(const char* input, char* output, size_t out_size);
 
+// Compares two strings while ignoring the case
+bool IO_StrEqualsIgnoreCase(const char* a, const char* b);
+
 
 #endif

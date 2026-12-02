@@ -1,4 +1,5 @@
 #include "scene.h"
+#include "core/io_core.h"
 #include <cJSON/cJSON.h>
 #include <stdlib.h>
 #include <string.h>
@@ -436,18 +437,10 @@ bool Scene_Load(Scene* scene, const char* filepath)
 {
     if (!scene) return false;
 
-    FILE* file = fopen(filepath, "r");
-    if (!file) return false;
-
-    // Find length of file and read it
-    fseek(file, 0, SEEK_END);
-    long length = ftell(file);
-    fseek(file, 0, SEEK_SET);
-
-    char* buffer = malloc(length + 1);
-    fread(buffer, 1, length, file);
-    buffer[length] = '\0';
-    fclose(file);
+    char* buffer = IO_ReadTextFile(filepath);
+    
+    if (!buffer)
+        return false;
 
     // Parse JSON
     cJSON* root = cJSON_Parse(buffer);

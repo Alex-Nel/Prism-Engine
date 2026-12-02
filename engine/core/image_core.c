@@ -1,5 +1,7 @@
 #include "image_core.h"
+#include "io_core.h"
 #include "log_core.h"
+#include <stdlib.h>
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "external/stb_image.h"
@@ -10,19 +12,23 @@
 ImageData Image_Load(const char* filepath, bool inverted)
 {
     ImageData data = {0};
-    
-    // Most image formats put Y=0 at the top. This flips it so textures aren't upside down
-    stbi_set_flip_vertically_on_load(inverted); 
-    
-    // stbi_load automatically allocates the memory and decodes the image. Force 4 channels (RGBA) for memory alignment safety
-    data.pixels = stbi_load(filepath, &data.width, &data.height, &data.channels, 4);
-    if (data.pixels)
-        data.channels = 4;
-    else
-        Log_Error("ERROR: Failed to load HDR image: %s", filepath);
+
+    int size = 0;
+    unsigned char* bytes = IO_ReadBinaryFile(filepath, &size);
+
+    if (!bytes)
+        return data;
+
+    data = Image_LoadFromMemory(bytes, size, inverted);
+    free(bytes);
+
+    if (!data.pixels)
+        Log_Error("ERROR: Failed to decode image: %s", filepath);
 
     return data;
 }
+
+
 
 
 
@@ -30,6 +36,9 @@ ImageData Image_Load(const char* filepath, bool inverted)
 ImageData Image_LoadFromMemory(const unsigned char* buffer, int length, bool inverted)
 {
     ImageData img = {0};
+
+    if (!buffer || length <= 0)
+        return img;
     
     // Keep the image right-side up
     stbi_set_flip_vertically_on_load(inverted); 
@@ -44,6 +53,8 @@ ImageData Image_LoadFromMemory(const unsigned char* buffer, int length, bool inv
     
     return img;
 }
+
+
 
 
 
@@ -90,6 +101,8 @@ void Image_Rotate90CW(ImageData* img)
 
 
 
+
+
 // Free's the image data from memory
 void Image_Free(ImageData* data)
 {
@@ -104,15 +117,47 @@ void Image_Free(ImageData* data)
 
 
 
+
+
+
+
+
 // Loads float image from file path
 ImageDataFloat Image_LoadFloat(const char* filepath, bool inverted)
 {
     ImageDataFloat data = {0};
+
+    int size = 0;
+    unsigned char* bytes = IO_ReadBinaryFile(filepath, &size);
     
-    stbi_set_flip_vertically_on_load(inverted); 
+    if (!bytes)
+        return data;
+
+    data = Image_LoadFloatFromMemory(bytes, size, inverted);
+    free(bytes);
+
+    if (!data.pixels)
+        Log_Error("ERROR: Failed to load HDR image: %s", filepath);
+
+    return data;
+}
+
+
+
+
+
+// Loads float image from within memory
+ImageDataFloat Image_LoadFloatFromMemory(const unsigned char* buffer, int length, bool inverted)
+{
+    ImageDataFloat data = {0};
+    
+    if (!buffer || length <= 0)
+        return data;
+
+    stbi_set_flip_vertically_on_load(inverted);
     
     // Force 3 channels (RGB) for HDR environments
-    data.pixels = stbi_loadf(filepath, &data.width, &data.height, &data.channels, 3);
+    data.pixels = stbi_loadf_from_memory(buffer, length, &data.width, &data.height, &data.channels, 3);
     if (data.pixels)
     {
         data.channels = 3;
@@ -128,7 +173,7 @@ ImageDataFloat Image_LoadFloat(const char* filepath, bool inverted)
     }
     else
     {
-        Log_Error("ERROR: Failed to load HDR image: %s", filepath);
+        Log_Error("ERROR: Failed to decode HDR image from memory");
     }
 
     return data;

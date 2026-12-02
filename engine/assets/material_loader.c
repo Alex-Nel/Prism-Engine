@@ -40,32 +40,6 @@ static char* DuplicateString(const char* s)
 
 
 
-static bool StrEqualsIgnoreCase(const char* a, const char* b)
-{
-    if (!a || !b)
-    	return false;
-
-    while (*a && *b)
-    {
-        if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
-            return false;
-
-        a++;
-        b++;
-    }
-
-    return (*a == '\0' && *b == '\0');
-}
-
-
-
-
-
-
-
-
-
-
 static bool HasDuplicateKeys(const cJSON* item)
 {
     if (!item)
@@ -166,7 +140,7 @@ static Texture* ResolveFileTexture(AssetManager* am, const char* mat_dir, const 
     {
         if (am->texture_cache[i].active && am->texture_source_paths[i])
         {
-            if (StrEqualsIgnoreCase(am->texture_source_paths[i], canonical))
+            if (IO_StrEqualsIgnoreCase(am->texture_source_paths[i], canonical))
             {
                 return &am->texture_cache[i];
             }
@@ -280,7 +254,7 @@ Material* MaterialLoader_Load(AssetManager* am, const char* filepath)
     {
         if (am->material_cache[i].active && am->material_source_paths[i])
         {
-            if (StrEqualsIgnoreCase(am->material_source_paths[i], canonical_mat_path))
+            if (IO_StrEqualsIgnoreCase(am->material_source_paths[i], canonical_mat_path))
             {
                 return &am->material_cache[i];
             }
@@ -643,7 +617,7 @@ Material* MaterialLoader_Load(AssetManager* am, const char* filepath)
         {
             if (am->shader_cache[i].active && am->shader_vertex_paths[i] && am->shader_fragment_paths[i])
             {
-                if (StrEqualsIgnoreCase(am->shader_vertex_paths[i], can_vert) && StrEqualsIgnoreCase(am->shader_fragment_paths[i], can_frag))
+                if (IO_StrEqualsIgnoreCase(am->shader_vertex_paths[i], can_vert) && IO_StrEqualsIgnoreCase(am->shader_fragment_paths[i], can_frag))
                 {
                     target_shader = &am->shader_cache[i];
                     break;

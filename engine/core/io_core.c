@@ -9,6 +9,9 @@
 // Reads all the text in a file into one string buffer
 char* IO_ReadTextFile(const char* filepath)
 {
+    if (!filepath || filepath[0] == '\0')
+        return NULL;
+
     // Open the file in binary read mode
     FILE* file = fopen(filepath, "rb");
     if (!file)
@@ -22,8 +25,14 @@ char* IO_ReadTextFile(const char* filepath)
     long length = ftell(file);
     fseek(file, 0, SEEK_SET); // Rewind back to the start
 
+    if (length < 0)
+    {
+        fclose(file);
+        return NULL;
+    }
+
     // Allocate memory (+1 for the null terminator)
-    char* buffer = (char*)malloc(length + 1);
+    char* buffer = (char*)malloc((size_t)length + 1);
     if (!buffer)
     {
         fclose(file);
@@ -31,7 +40,7 @@ char* IO_ReadTextFile(const char* filepath)
     }
 
     // Read the data into the buffer
-    size_t read_length = fread(buffer, 1, length, file);
+    size_t read_length = fread(buffer, 1, (size_t)length, file);
     buffer[read_length] = '\0'; // Add the null terminator
 
     fclose(file);
@@ -48,6 +57,9 @@ unsigned char* IO_ReadBinaryFile(const char* filepath, int* out_size)
 {
     if (out_size)
         *out_size = 0;
+
+    if (!filepath || filepath[0] == '\0')
+        return NULL;
 
     FILE* file = fopen(filepath, "rb");
     if (!file)
@@ -309,4 +321,25 @@ void IO_NormalizePath(const char* input, char* output, size_t out_size)
         output[0] = '.';
         output[1] = '\0';
     }
+}
+
+
+
+
+
+// Compares two strings while ignoring the case
+bool IO_StrEqualsIgnoreCase(const char* a, const char* b)
+{
+    if (!a || !b)
+        return false;
+
+    while (*a && *b)
+    {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
+            return false;
+        a++;
+        b++;
+    }
+
+    return (*a == '\0' && *b == '\0');
 }
