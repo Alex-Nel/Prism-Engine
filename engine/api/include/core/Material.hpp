@@ -126,6 +126,12 @@ namespace Prism
         Prism::Color GetTintColor() const;
         float GetMetallic() const;
         float GetRoughness() const;
+        Prism::Texture GetAlbedoTexture() const;
+        Prism::Texture GetNormalMap() const;
+        Prism::Texture GetMetallicMap() const;
+        Prism::Texture GetRoughnessMap() const;
+        Prism::Texture GetAOMap() const;
+        Prism::Shader GetShader() const;
     };
 
 }

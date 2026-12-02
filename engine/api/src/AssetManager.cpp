@@ -140,6 +140,16 @@ namespace Prism
         return Prism::Material(c_mat);
     }
 
+    Shader AssetManager::GetShaderByName(const std::string& name) {
+        ::Shader* c_shd = ::Asset_GetShaderByName(s_asset_manager, name.c_str());
+        return Prism::Shader(c_shd);
+    }
+
+    EnvironmentMap AssetManager::GetEnvironmentMapByName(const std::string& name) {
+        ::EnvironmentMap* c_env = ::Asset_GetEnvironmentMapByName(s_asset_manager, name.c_str());
+        return Prism::EnvironmentMap(c_env);
+    }
+
     Font AssetManager::GetFontByName(const std::string& name) {
         return Prism::Font(::Asset_GetFontByName(s_asset_manager, name.c_str()));
     }

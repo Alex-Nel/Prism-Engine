@@ -113,6 +113,9 @@ typedef struct AssetManager
     char* shader_vertex_paths[MAX_CACHED_SHADERS];
     char* shader_fragment_paths[MAX_CACHED_SHADERS];
     char* audio_source_paths[MAX_AUDIO_CLIPS];
+    char* model_source_paths[MAX_CACHED_MODELS];
+    char* font_source_paths[MAX_CACHED_FONTS];
+    char* env_map_source_paths[MAX_CACHED_TEXTURES];
 
 
 
@@ -185,8 +188,14 @@ Mesh* Asset_GetMeshByName(AssetManager* am, const char* name);
 SkinnedMesh* Asset_GetSkinnedMeshByName(AssetManager* am, const char* name);
 Texture* Asset_GetTextureByName(AssetManager* am, const char* name);
 Material* Asset_GetMaterialByName(AssetManager* am, const char* name);
+Shader* Asset_GetShaderByName(AssetManager* am, const char* name);
+EnvironmentMap* Asset_GetEnvironmentMapByName(AssetManager* am, const char* name);
 Font* Asset_GetFontByName(AssetManager* am, const char* name);
 AudioClipHandle Asset_GetAudioClipByName(AssetManager* am, const char* name);
+AnimationClip* Asset_GetModelAnimationByName(const Model* model, const char* name);
+
+Model* Asset_FindModelBySkeleton(AssetManager* am, const Skeleton* skeleton);
+Model* Asset_FindModelByAnimationClip(AssetManager* am, const AnimationClip* clip, uint32_t* out_clip_index);
 
 
 

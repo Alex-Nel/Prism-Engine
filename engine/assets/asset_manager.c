@@ -202,6 +202,30 @@ void Asset_Shutdown(AssetManager* am)
             am->audio_source_paths[i] = NULL;
         }
     }
+    for (uint32_t i = 0; i < MAX_CACHED_MODELS; i++)
+    {
+        if (am->model_source_paths[i])
+        {
+            free(am->model_source_paths[i]);
+            am->model_source_paths[i] = NULL;
+        }
+    }
+    for (uint32_t i = 0; i < MAX_CACHED_FONTS; i++)
+    {
+        if (am->font_source_paths[i])
+        {
+            free(am->font_source_paths[i]);
+            am->font_source_paths[i] = NULL;
+        }
+    }
+    for (uint32_t i = 0; i < MAX_CACHED_TEXTURES; i++)
+    {
+        if (am->env_map_source_paths[i])
+        {
+            free(am->env_map_source_paths[i]);
+            am->env_map_source_paths[i] = NULL;
+        }
+    }
 
     free(am);
 }
@@ -519,7 +543,27 @@ Model* Asset_LoadModel(AssetManager* am, const char* name, const char* filepath)
 
     int slot = FindFreeModelSlot(am);
     if (slot != -1)
+    {
         am->model_cache[slot] = new_model;
+
+        // Cache file path
+        char canonical[1024] = {0};
+        IO_NormalizePath(filepath, canonical, sizeof(canonical));
+
+        if (am->model_source_paths[slot])
+        {
+            free(am->model_source_paths[slot]);
+            am->model_source_paths[slot] = NULL;
+        }
+        
+        if (canonical[0] != '\0')
+        {
+            size_t clen = strlen(canonical) + 1;
+            am->model_source_paths[slot] = (char*)malloc(clen);
+            if (am->model_source_paths[slot])
+                memcpy(am->model_source_paths[slot], canonical, clen);
+        }
+    }
     else
         Log_Warning("WARNING: MAX_CACHED_MODELS limit (%d) reached", MAX_CACHED_MODELS);
 
@@ -762,6 +806,22 @@ EnvironmentMap* Asset_LoadEnvironmentMap(AssetManager* am, const char* filepath)
         snprintf(m->name, sizeof(m->name), "%s", filepath);
         m->gpu_handle = handle;
 
+        // Cache file path
+        char canonical[1024] = {0};
+        IO_NormalizePath(filepath, canonical, sizeof(canonical));
+        
+        if (canonical[0] != '\0' && m->id < MAX_CACHED_TEXTURES)
+        {
+            if (am->env_map_source_paths[m->id])
+                free(am->env_map_source_paths[m->id]);
+
+            size_t clen = strlen(canonical) + 1;
+            am->env_map_source_paths[m->id] = (char*)malloc(clen);
+            
+            if (am->env_map_source_paths[m->id])
+                memcpy(am->env_map_source_paths[m->id], canonical, clen);
+        }
+
         return m;
     }
 
@@ -884,6 +944,22 @@ static Font* Asset_LoadFontInternal(AssetManager* am, const char* name, const ch
     snprintf(baked.name, sizeof(baked.name), "%s", name);
     baked.texture_atlas = atlas_tex;
     *font = baked;
+
+    // Cache file path
+    char canonical[1024] = {0};
+    IO_NormalizePath(filepath, canonical, sizeof(canonical));
+    
+    if (canonical[0] != '\0' && font->id < MAX_CACHED_FONTS)
+    {
+        if (am->font_source_paths[font->id])
+            free(am->font_source_paths[font->id]);
+
+        size_t clen = strlen(canonical) + 1;
+        am->font_source_paths[font->id] = (char*)malloc(clen);
+        
+        if (am->font_source_paths[font->id])
+            memcpy(am->font_source_paths[font->id], canonical, clen);
+    }
 
     return font;
 }
@@ -1179,6 +1255,13 @@ void Asset_UnloadModel(AssetManager* am, Model* model)
         if (am->model_cache[i] == model)
         {
             am->model_cache[i] = NULL;
+
+            if (am->model_source_paths[i])
+            {
+                free(am->model_source_paths[i]);
+                am->model_source_paths[i] = NULL;
+            }
+            
             break;
         }
     }
@@ -1268,7 +1351,7 @@ void Asset_UnloadTexture(AssetManager* am, Texture* texture)
     texture->active = false;
 
     if (texture == am->default_texture)
-        am->default_texture = false;
+        am->default_texture = NULL;
 
     if (texture->id < MAX_CACHED_TEXTURES && am->texture_source_paths[texture->id])
     {
@@ -1296,6 +1379,12 @@ void Asset_UnloadEnvironmentMap(AssetManager* am, EnvironmentMap* env_map)
     env_map->gpu_handle = (EnvironmentMapHandle){0};
     env_map->name[0] = '\0';
     env_map->active = false;
+
+    if (env_map->id < MAX_CACHED_TEXTURES && am->env_map_source_paths[env_map->id])
+    {
+        free(am->env_map_source_paths[env_map->id]);
+        am->env_map_source_paths[env_map->id] = NULL;
+    }
 }
 
 
@@ -1310,7 +1399,7 @@ void Asset_UnloadEnvironmentMap(AssetManager* am, EnvironmentMap* env_map)
 // Unloads a font from memory
 void Asset_UnloadFont(AssetManager* am, Font* font)
 {
-    if (!am || !font || font->name[0] == '\0')
+    if (!am || !font || !font->active)
         return;
     
     if (font->texture_atlas)
@@ -1321,6 +1410,12 @@ void Asset_UnloadFont(AssetManager* am, Font* font)
     
     font->name[0] = '\0';
     font->active = false;
+
+    if (font->id < MAX_CACHED_FONTS && am->font_source_paths[font->id])
+    {
+        free(am->font_source_paths[font->id]);
+        am->font_source_paths[font->id] = NULL;
+    }
 }
 
 
@@ -1890,6 +1985,25 @@ Shader* Asset_GetShaderByName(AssetManager* am, const char* name)
 
 
 
+// Look up an EnvironmentMap by its string name
+EnvironmentMap* Asset_GetEnvironmentMapByName(AssetManager* am, const char* name)
+{
+    if (!am || !name)
+        return NULL;
+
+    for (uint32_t i = 0; i < am->env_map_count; i++)
+    {
+        if (am->env_map_cache[i].active && am->env_map_cache[i].name[0] != '\0' && strcmp(am->env_map_cache[i].name, name) == 0)
+            return &am->env_map_cache[i];
+    }
+
+    return NULL;
+}
+
+
+
+
+
 // Look up a Font by its string name
 Font* Asset_GetFontByName(AssetManager* am, const char* name)
 {
@@ -1922,6 +2036,74 @@ AudioClipHandle Asset_GetAudioClipByName(AssetManager* am, const char* name)
     }
 
     return (AudioClipHandle){AUDIO_INVALID_HANDLE};
+}
+
+
+
+
+
+// Looks up an animation clip on a model by name
+AnimationClip* Asset_GetModelAnimationByName(const Model* model, const char* name)
+{
+    if (!model || !name || name[0] == '\0' || !model->animations)
+        return NULL;
+
+    for (uint32_t a = 0; a < model->animation_count; a++)
+    {
+        if (model->animations[a] && strcmp(model->animations[a]->name, name) == 0)
+            return model->animations[a];
+    }
+
+    return NULL;
+}
+
+
+
+
+
+// Finds the cached model owning a given skeleton pointer
+Model* Asset_FindModelBySkeleton(AssetManager* am, const Skeleton* skeleton)
+{
+    if (!am || !skeleton)
+        return NULL;
+
+    for (uint32_t i = 0; i < am->model_count; i++)
+    {
+        if (am->model_cache[i] && am->model_cache[i]->skeleton == skeleton)
+            return am->model_cache[i];
+    }
+
+    return NULL;
+}
+
+
+
+
+
+// Finds the cached model owning a given animation clip pointer
+Model* Asset_FindModelByAnimationClip(AssetManager* am, const AnimationClip* clip, uint32_t* out_clip_index)
+{
+    if (!am || !clip)
+        return NULL;
+
+    for (uint32_t i = 0; i < am->model_count; i++)
+    {
+        Model* model = am->model_cache[i];
+        if (!model || !model->animations)
+            continue;
+
+        for (uint32_t a = 0; a < model->animation_count; a++)
+        {
+            if (model->animations[a] == clip)
+            {
+                if (out_clip_index)
+                    *out_clip_index = a;
+                return model;
+            }
+        }
+    }
+
+    return NULL;
 }
 
 
