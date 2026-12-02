@@ -54,6 +54,18 @@ typedef struct AABB
 
 
 
+// Identifies built-in engine primitives / fallback assets so serializers never confuse them with disk assets
+typedef enum BuiltinAssetId
+{
+    BUILTIN_ASSET_NONE = 0,
+    BUILTIN_ASSET_QUAD,
+    BUILTIN_ASSET_CUBE,
+    BUILTIN_ASSET_SPHERE,
+    BUILTIN_ASSET_DEFAULT_TEXTURE
+} BuiltinAssetId;
+
+
+
 // Struct for static mesh data
 typedef struct Mesh
 {
@@ -69,6 +81,7 @@ typedef struct Mesh
     // Index in asset manager
     uint32_t id;
     bool active;
+    BuiltinAssetId builtin_id;
 
     // GPU handle
     MeshHandle gpu_handle;
@@ -104,6 +117,7 @@ typedef struct Texture
     char name[MAX_NAME_LENGTH];
     uint32_t id;
     bool active;
+    BuiltinAssetId builtin_id;
     TextureHandle gpu_handle;
     int width, height, channels;
 } Texture;

@@ -196,6 +196,7 @@ AnimationClip* Asset_GetModelAnimationByName(const Model* model, const char* nam
 
 Model* Asset_FindModelBySkeleton(AssetManager* am, const Skeleton* skeleton);
 Model* Asset_FindModelByAnimationClip(AssetManager* am, const AnimationClip* clip, uint32_t* out_clip_index);
+Model* Asset_FindModelByMesh(AssetManager* am, const Mesh* mesh, const SkinnedMesh* skinned, uint32_t* out_node_index);
 
 
 

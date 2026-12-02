@@ -275,6 +275,7 @@ static Texture* FindFreeTextureSlot(AssetManager* am)
     {
         if (!am->texture_cache[i].active)
         {
+            memset(&am->texture_cache[i], 0, sizeof(Texture));
             am->texture_cache[i].id = i;
             return &am->texture_cache[i];
         }
@@ -283,6 +284,7 @@ static Texture* FindFreeTextureSlot(AssetManager* am)
     if (am->texture_count < MAX_CACHED_TEXTURES)
     {
         Texture* t = &am->texture_cache[am->texture_count];
+        memset(t, 0, sizeof(Texture));
         t->id = am->texture_count++;
         return t;
     }
@@ -327,6 +329,7 @@ static Mesh* FindFreeMeshSlot(AssetManager* am)
     {
         if (!am->mesh_cache[i].active)
         {
+            memset(&am->mesh_cache[i], 0, sizeof(Mesh));
             am->mesh_cache[i].id = i;
             return &am->mesh_cache[i];
         }
@@ -335,6 +338,7 @@ static Mesh* FindFreeMeshSlot(AssetManager* am)
     if (am->mesh_count < MAX_CACHED_MESHES)
     {
         Mesh* m = &am->mesh_cache[am->mesh_count];
+        memset(m, 0, sizeof(Mesh));
         m->id = am->mesh_count++;
         return m;
     }
@@ -1281,7 +1285,7 @@ void Asset_UnloadModel(AssetManager* am, Model* model)
 // Unloads a mesh from memory
 void Asset_UnloadMesh(AssetManager* am, Mesh* mesh)
 {
-    if (!am || !mesh || !mesh->active)
+    if (!am || !mesh || !mesh->active || mesh->builtin_id != BUILTIN_ASSET_NONE)
         return;
     
     Render_DestroyMesh(am->renderer, mesh->gpu_handle);
@@ -1294,10 +1298,6 @@ void Asset_UnloadMesh(AssetManager* am, Mesh* mesh)
     mesh->gpu_handle = (MeshHandle){0};
     mesh->name[0] = '\0';
     mesh->active = false;
-
-    if (mesh == am->builtin_quad) am->builtin_quad = NULL;
-    else if (mesh == am->builtin_cube) am->builtin_cube = NULL;
-    else if (mesh == am->builtin_sphere) am->builtin_sphere = NULL;
 }
 
 
@@ -1339,7 +1339,7 @@ void Asset_UnloadSkinnedMesh(AssetManager* am, SkinnedMesh* mesh)
 // Unloads a texture from memory
 void Asset_UnloadTexture(AssetManager* am, Texture* texture)
 {
-    if (!am || !texture || !texture->active)
+    if (!am || !texture || !texture->active || texture->builtin_id != BUILTIN_ASSET_NONE)
         return;
     
     Render_DestroyTexture(am->renderer, texture->gpu_handle);
@@ -1349,9 +1349,6 @@ void Asset_UnloadTexture(AssetManager* am, Texture* texture)
     texture->channels = 0;
     texture->name[0] = '\0';
     texture->active = false;
-
-    if (texture == am->default_texture)
-        am->default_texture = NULL;
 
     if (texture->id < MAX_CACHED_TEXTURES && am->texture_source_paths[texture->id])
     {
@@ -1589,6 +1586,7 @@ Mesh* Asset_GetBuiltinQuad(AssetManager* am)
     {
         snprintf(m->name, sizeof(m->name), "Default Quad");
         m->active = true;
+        m->builtin_id = BUILTIN_ASSET_QUAD;
         m->gpu_handle = gpu_handle;
 
         m->vertices = heap_vertices;
@@ -1688,6 +1686,7 @@ Mesh* Asset_GetBuiltinCube(AssetManager* am)
     {
         snprintf(m->name, sizeof(m->name), "Default Cube");
         m->active = true;
+        m->builtin_id = BUILTIN_ASSET_CUBE;
         m->gpu_handle = gpu_handle;
 
         m->vertices = heap_vertices;
@@ -1794,6 +1793,7 @@ Mesh* Asset_GetBuiltinSphere(AssetManager* am)
     {
         snprintf(m->name, sizeof(m->name), "Default Sphere");
         m->active = true;
+        m->builtin_id = BUILTIN_ASSET_SPHERE;
         m->gpu_handle = gpu_handle;
 
         m->vertices = vertices;
@@ -1840,6 +1840,7 @@ Texture* Asset_GetDefaultTexture(AssetManager* am)
     {
         snprintf(t->name, sizeof(t->name), "Default Texture");
         t->active = true;
+        t->builtin_id = BUILTIN_ASSET_DEFAULT_TEXTURE;
         t->gpu_handle = handle;
         t->width = 1;
         t->height = 1;
@@ -1889,19 +1890,26 @@ Model* Asset_GetModelByName(AssetManager* am, const char* name)
 
 
 
-// Look up a mesh by its string name
+// Look up a mesh by its string name (prefers non-built-in assets if names collide)
 Mesh* Asset_GetMeshByName(AssetManager* am, const char* name)
 {
     if (!am || !name)
         return NULL;
 
+    Mesh* builtin_fallback = NULL;
     for (uint32_t i = 0; i < am->mesh_count; i++)
     {
         if (am->mesh_cache[i].active && am->mesh_cache[i].name[0] != '\0' && strcmp(am->mesh_cache[i].name, name) == 0)
-            return &am->mesh_cache[i];
+        {
+            if (am->mesh_cache[i].builtin_id == BUILTIN_ASSET_NONE)
+                return &am->mesh_cache[i];
+
+            if (!builtin_fallback)
+                builtin_fallback = &am->mesh_cache[i];
+        }
     }
 
-    return NULL;
+    return builtin_fallback;
 }
 
 
@@ -1927,19 +1935,26 @@ SkinnedMesh* Asset_GetSkinnedMeshByName(AssetManager* am, const char* name)
 
 
 
-// Look up a texture by its string name
+// Look up a texture by its string name (prefers non-built-in assets when names collide)
 Texture* Asset_GetTextureByName(AssetManager* am, const char* name)
 {
     if (!am || !name)
         return NULL;
 
+    Texture* builtin_fallback = NULL;
     for (uint32_t i = 0; i < am->texture_count; i++)
     {
         if (am->texture_cache[i].active && am->texture_cache[i].name[0] != '\0' && strcmp(am->texture_cache[i].name, name) == 0)
-            return &am->texture_cache[i];
+        {
+            if (am->texture_cache[i].builtin_id == BUILTIN_ASSET_NONE)
+                return &am->texture_cache[i];
+
+            if (!builtin_fallback)
+                builtin_fallback = &am->texture_cache[i];
+        }
     }
 
-    return NULL;
+    return builtin_fallback;
 }
 
 
@@ -2110,6 +2125,37 @@ Model* Asset_FindModelByAnimationClip(AssetManager* am, const AnimationClip* cli
 
 
 
+// Finds the cached model and node index owning a static or skinned mesh pointer
+Model* Asset_FindModelByMesh(AssetManager* am, const Mesh* mesh, const SkinnedMesh* skinned, uint32_t* out_node_index)
+{
+    if (!am || (!mesh && !skinned))
+        return NULL;
+
+    for (uint32_t i = 0; i < am->model_count; i++)
+    {
+        Model* model = am->model_cache[i];
+        if (!model || !model->nodes)
+            continue;
+
+        for (uint32_t n = 0; n < model->node_count; n++)
+        {
+            if ((mesh && !model->nodes[n].is_skinned && model->nodes[n].mesh == mesh) || (skinned && model->nodes[n].is_skinned && model->nodes[n].skinned_mesh == skinned))
+            {
+                if (out_node_index)
+                    *out_node_index = n;
+
+                return model;
+            }
+        }
+    }
+
+    return NULL;
+}
+
+
+
+
+
 
 
 
@@ -2176,7 +2222,7 @@ Texture* Asset_CreateSolidColorTexture(AssetManager* am, const char* name, Color
     // Check if this specific color texture was already generated
     for (uint32_t i = 0; i < am->texture_count; i++)
     {
-        if (am->texture_cache[i].active && strcmp(am->texture_cache[i].name, name) == 0)
+        if (am->texture_cache[i].active && am->texture_cache[i].builtin_id == BUILTIN_ASSET_NONE && strcmp(am->texture_cache[i].name, name) == 0)
             return &am->texture_cache[i]; 
     }
 
