@@ -65,6 +65,8 @@ namespace Prism
         static SkinnedMesh GetSkinnedMeshByName(const std::string& name);
         static Texture GetTextureByName(std::string name);
         static Material GetMaterialByName(std::string name);
+        static Shader GetShaderByName(const std::string& name);
+        static EnvironmentMap GetEnvironmentMapByName(const std::string& name);
         static Font GetFontByName(const std::string& name);
         static AudioClip GetAudioClipByName(const std::string& name);
 

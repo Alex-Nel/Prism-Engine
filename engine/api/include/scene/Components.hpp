@@ -124,6 +124,9 @@ namespace Prism
 
         void SetMesh(Prism::Mesh mesh);
         void SetMaterial(Prism::Material material);
+
+        Prism::Mesh GetMesh() const { return Prism::Mesh(this->raw_mesh_ptr); }
+        Prism::Material GetMaterial() const { return Prism::Material(this->raw_material_ptr); }
     };
 
 
@@ -152,6 +155,9 @@ namespace Prism
 
         void SetMesh(Prism::SkinnedMesh mesh);
         void SetMaterial(Prism::Material material);
+
+        Prism::SkinnedMesh GetMesh() const { return Prism::SkinnedMesh(this->raw_mesh_ptr); }
+        Prism::Material GetMaterial() const { return Prism::Material(this->raw_material_ptr); }
 
         void SetRootAnimator(Prism::Entity entity);
     };
@@ -591,6 +597,7 @@ namespace Prism
         void ClearPoints();
 
         void SetMaterial(Prism::Material mat);
+        Prism::Material GetMaterial() const { return Prism::Material(this->material); }
     };
 
 
@@ -611,6 +618,7 @@ namespace Prism
 
     public:
         void SetSprite(const Prism::Texture sprite);
+        Prism::Material GetMaterial() const { return Prism::Material(this->raw_material_ptr); }
     };
 
 

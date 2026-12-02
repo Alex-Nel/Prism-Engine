@@ -222,4 +222,40 @@ namespace Prism
         return 0.0f;
     }
 
+    Prism::Texture Material::GetAlbedoTexture() const {
+        if (m_Handle != nullptr)
+            return Prism::Texture(static_cast<::Material*>(m_Handle)->albedo_texture);
+        return Prism::Texture();
+    }
+
+    Prism::Texture Material::GetNormalMap() const {
+        if (m_Handle != nullptr)
+            return Prism::Texture(static_cast<::Material*>(m_Handle)->normal_map);
+        return Prism::Texture();
+    }
+
+    Prism::Texture Material::GetMetallicMap() const {
+        if (m_Handle != nullptr)
+            return Prism::Texture(static_cast<::Material*>(m_Handle)->metallic_map);
+        return Prism::Texture();
+    }
+
+    Prism::Texture Material::GetRoughnessMap() const {
+        if (m_Handle != nullptr)
+            return Prism::Texture(static_cast<::Material*>(m_Handle)->roughness_map);
+        return Prism::Texture();
+    }
+
+    Prism::Texture Material::GetAOMap() const {
+        if (m_Handle != nullptr)
+            return Prism::Texture(static_cast<::Material*>(m_Handle)->ao_map);
+        return Prism::Texture();
+    }
+
+    Prism::Shader Material::GetShader() const {
+        if (m_Handle != nullptr)
+            return Prism::Shader(static_cast<::Material*>(m_Handle)->shader);
+        return Prism::Shader();
+    }
+
 }
