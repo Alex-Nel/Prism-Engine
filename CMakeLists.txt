@@ -124,6 +124,28 @@ set(BUILD_SHARED_LIBS ${PRISM_BUILD_SHARED_LIBS} CACHE BOOL "" FORCE)
 
 
 
+# --- Vendored Dependencies ---
+
+# Dear ImGui with its cimgui C bindings. The definitions are public so every file including cimgui.h sees the same configuration cimgui.h was generated with.
+set(CIMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/external/cimgui)
+add_library(PrismImGui STATIC
+    ${CIMGUI_DIR}/cimgui.cpp
+    ${CIMGUI_DIR}/imgui/imgui.cpp
+    ${CIMGUI_DIR}/imgui/imgui_demo.cpp
+    ${CIMGUI_DIR}/imgui/imgui_draw.cpp
+    ${CIMGUI_DIR}/imgui/imgui_tables.cpp
+    ${CIMGUI_DIR}/imgui/imgui_widgets.cpp
+)
+
+target_include_directories(PrismImGui PUBLIC ${CIMGUI_DIR})
+target_compile_definitions(PrismImGui PUBLIC
+    IMGUI_DISABLE_OBSOLETE_FUNCTIONS=1
+    IMGUI_DISABLE_WIN32_FUNCTIONS
+    CIMGUI_NO_EXPORT
+)
+
+
+
 
 
 # --- Source Files ---
@@ -189,6 +211,7 @@ target_link_libraries(PrismEngineLib PRIVATE
     box3d::box3d
     OpenGL::GL
     assimp
+    PrismImGui
 )
 
 if(PRISM_PLATFORM_BACKEND STREQUAL "SDL")

@@ -9,39 +9,48 @@ static void Engine_OnModalEvent(Window* window, void* userdata);
 
 
 
-// Creates Nuklear's font texture through the renderer API
+// Creates an immediate UI texture (the font atlas) through the renderer API
+static TextureHandle Engine_CreateUITexture(void* user_data, const void* rgba_pixels, uint32_t width, uint32_t height)
+{
+    RenderTextureDesc desc = {
+        .type = RENDER_TEXTURE_2D,
+        .format = RENDER_FORMAT_RGBA8,
+        .width = width,
+        .height = height,
+        .min_filter = RENDER_FILTER_LINEAR,
+        .mag_filter = RENDER_FILTER_LINEAR,
+        .pixels = rgba_pixels
+    };
+
+    return Render_CreateTexture((Renderer*)user_data, &desc);
+}
+
+
+
+
+
+// Destroys an immediate UI texture through the renderer API
+static void Engine_DestroyUITexture(void* user_data, TextureHandle texture)
+{
+    Render_DestroyTexture((Renderer*)user_data, texture);
+}
+
+
+
+
+
+// Initializes the immediate UI and connects it to the platform clipboard and renderer textures
 static bool Engine_InitializeUI(Renderer* renderer)
 {
     if (!renderer || !UI_Init())
+    {
+        Log_Error("Failed to initialize the immediate UI.");
         return false;
+    }
 
     UI_SetClipboardCallbacks(Platform_SetClipboardText, Platform_GetClipboardText, Platform_FreeClipboardText);
-    
-    UIFontAtlasData atlas = {0};
-    if (!UI_BakeFontAtlas(&atlas))
-    {
-        Log_Error("Failed to bake the immediate UI font atlas.");
-        return false;
-    }
-    
-    RenderTextureDesc font_desc = {
-        .type = RENDER_TEXTURE_2D,
-        .format = RENDER_FORMAT_RGBA8,
-        .width = atlas.width,
-        .height = atlas.height,
-        .min_filter = RENDER_FILTER_LINEAR,
-        .mag_filter = RENDER_FILTER_LINEAR,
-        .pixels = atlas.pixels
-    };
+    UI_SetTextureCallbacks(Engine_CreateUITexture, Engine_DestroyUITexture, renderer);
 
-    TextureHandle font_texture = Render_CreateTexture(renderer, &font_desc);
-    
-    if (font_texture.id == RENDER_INVALID_HANDLE || !UI_FinalizeFontAtlas(font_texture))
-    {
-        Log_Error("Failed to initialize the immediate UI font texture.");
-        return false;
-    }
-    
     return true;
 }
 
@@ -352,6 +361,7 @@ static void Engine_OnModalEvent(Window* window, void* userdata)
     // The normal loop is blocked inside the native move/resize loop, so tick here
     Time_Tick();
     engine->accumulator += Time_DeltaTime();
+    UI_BeginFrame(w, h, Time_DeltaTime());
     EngineRenderThread_PumpCompletions(engine);
     Engine_AdvanceSceneState(engine, false);
     
@@ -396,8 +406,6 @@ void Engine_Update(PrismEngine* engine)
     Time_Tick();
     engine->accumulator += Time_DeltaTime();
 
-    UI_InputBegin();
-
     Event e;
     uint32_t engine_window_id = Platform_GetWindowID(engine->window);
 
@@ -432,7 +440,8 @@ void Engine_Update(PrismEngine* engine)
         }
     }
 
-    UI_InputEnd();
+    // Widgets may be submitted from here until Engine_Render builds the UI draw list
+    UI_BeginFrame(Platform_GetWindowWidth(engine->window), Platform_GetWindowHeight(engine->window), Time_DeltaTime());
 
     // Modal events already advanced this iteration while the native loop was blocking
     if (engine->modal.update_performed)
