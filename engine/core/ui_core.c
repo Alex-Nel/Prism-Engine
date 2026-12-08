@@ -1084,10 +1084,8 @@ static void UI_BuildPropertyFormat(char* format, size_t format_size, const char*
 
 
 // Draws an int property that can be dragged or typed into. ImGui drags have no increment buttons, so step is unused.
-void UI_PropertyInt(const char* name, int min, int* val, int max, int step, float inc_per_pixel)
+void UI_PropertyInt(const char* name, int min, int* val, int max, float inc_per_pixel)
 {
-    (void)step;
-
     char format[256];
     UI_BuildPropertyFormat(format, sizeof(format), name, "%d");
 
@@ -1103,10 +1101,8 @@ void UI_PropertyInt(const char* name, int min, int* val, int max, int step, floa
 
 
 // Draws a float property that can be dragged or typed into. ImGui drags have no increment buttons, so step is unused.
-void UI_PropertyFloat(const char* name, float min, float* val, float max, float step, float inc_per_pixel)
+void UI_PropertyFloat(const char* name, float min, float* val, float max, float inc_per_pixel)
 {
-    (void)step;
-
     char format[256];
     UI_BuildPropertyFormat(format, sizeof(format), name, "%.3f");
 
@@ -1147,11 +1143,9 @@ bool UI_ColorPicker(Color* color)
 
 
 
-// Draws a combo box. ImGui sizes the popup to the combo's width, so only the height is used.
-bool UI_Combo(const char** items, int count, int* selected, int item_height, float width, float height)
+// Draws a combo box whose popup shows up to max_visible_items before scrolling
+bool UI_Combo(const char** items, int count, int* selected, int max_visible_items)
 {
-    (void)width;
-    int max_visible_items = (item_height > 0 && height > 0.0f) ? (int)(height / (float)item_height) : -1;
     if (max_visible_items < 1)
         max_visible_items = -1;
 
@@ -1251,11 +1245,9 @@ void UI_EndGroup(void)
 
 
 
-// Draws a horizontal separator using the provided color. ImGui separators cannot be rounded.
-void UI_Separator(Color color, bool rounded)
+// Draws a horizontal separator using the provided color
+void UI_Separator(Color color)
 {
-    (void)rounded;
-
     UI_ItemBegin();
     igPushStyleColor_Vec4(ImGuiCol_Separator, (ImVec4_c){ color.r, color.g, color.b, color.a });
     igSeparator();
@@ -1352,6 +1344,6 @@ void UI_SetElementStyleColor(int element_color_id, Color color)
 {
     if (!ui_context || element_color_id < 0 || element_color_id >= UI_COLOR_COUNT)
         return;
-    
+
     UI_ApplyElementColor(igGetStyle(), element_color_id, (ImVec4_c){ color.r, color.g, color.b, color.a });
 }

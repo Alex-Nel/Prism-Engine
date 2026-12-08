@@ -127,16 +127,16 @@ namespace Prism
         static bool RadioButton(const std::string& label, bool active);
 
         // Create a property int slider/input
-        static void PropertyInt(const std::string& name, int min, int* val, int max, int step, float inc_per_pixel);
+        static void PropertyInt(const std::string& name, int min, int* val, int max, float inc_per_pixel);
 
         // Create a property float slider/input
-        static void PropertyFloat(const std::string& name, float min, float* val, float max, float step, float inc_per_pixel);
+        static void PropertyFloat(const std::string& name, float min, float* val, float max, float inc_per_pixel);
 
         // Create a color picker
         static bool ColorPicker(Color* color);
 
         // Create a combo box (drop down box)
-        static bool Combo(const std::vector<std::string>& items, int* selected, int item_height, float width, float height);
+        static bool Combo(const std::vector<std::string>& items, int* selected, int max_visible_items = 0);
 
         // Create a text input box
         static void TextBox(char* buffer, int max_len);
@@ -151,7 +151,7 @@ namespace Prism
         static void EndGroup();
 
         // Create a horizontal separator
-        static void Separator(const Color& color, bool rounded = false);
+        static void Separator(const Color& color);
 
         // Show a tooltip when the next submitted widget is hovered over
         static void Tooltip(const std::string& text);

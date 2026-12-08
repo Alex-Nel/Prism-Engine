@@ -68,25 +68,25 @@ namespace Prism
         return UI_RadioButton(label.c_str(), active);
     }
 
-    void UI::PropertyInt(const std::string& name, int min, int* val, int max, int step, float inc_per_pixel) {
-        UI_PropertyInt(name.c_str(), min, val, max, step, inc_per_pixel);
+    void UI::PropertyInt(const std::string& name, int min, int* val, int max, float inc_per_pixel) {
+        UI_PropertyInt(name.c_str(), min, val, max, inc_per_pixel);
     }
 
-    void UI::PropertyFloat(const std::string& name, float min, float* val, float max, float step, float inc_per_pixel) {
-        UI_PropertyFloat(name.c_str(), min, val, max, step, inc_per_pixel);
+    void UI::PropertyFloat(const std::string& name, float min, float* val, float max, float inc_per_pixel) {
+        UI_PropertyFloat(name.c_str(), min, val, max, inc_per_pixel);
     }
 
     bool UI::ColorPicker(Color* color) {
         return UI_ColorPicker(reinterpret_cast<::Color*>(color));
     }
 
-    bool UI::Combo(const std::vector<std::string>& items, int* selected, int item_height, float width, float height) {
+    bool UI::Combo(const std::vector<std::string>& items, int* selected, int max_visible_items) {
         std::vector<const char*> c_items;
         c_items.reserve(items.size());
         for (const auto& item : items) {
             c_items.push_back(item.c_str());
         }
-        return UI_Combo(c_items.data(), static_cast<int>(c_items.size()), selected, item_height, width, height);
+        return UI_Combo(c_items.data(), static_cast<int>(c_items.size()), selected, max_visible_items);
     }
 
     void UI::TextBox(char* buffer, int max_len) {
@@ -105,8 +105,8 @@ namespace Prism
         UI_EndGroup();
     }
 
-    void UI::Separator(const Color& color, bool rounded) {
-        UI_Separator(*reinterpret_cast<const ::Color*>(&color), rounded);
+    void UI::Separator(const Color& color) {
+        UI_Separator(*reinterpret_cast<const ::Color*>(&color));
     }
 
     void UI::Tooltip(const std::string& text) {

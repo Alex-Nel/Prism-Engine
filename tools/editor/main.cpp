@@ -119,9 +119,9 @@ void DrawEditorUI(void* userdata)
 
                 Prism::Vector3 pos = t->GetLocalPosition();
                 Prism::UI::LayoutRowDynamic(20, 3);
-                Prism::UI::PropertyFloat("X", -1000.0f, &pos.x, 1000.0f, 0.1f, 0.1f);
-                Prism::UI::PropertyFloat("Y", -1000.0f, &pos.y, 1000.0f, 0.1f, 0.1f);
-                Prism::UI::PropertyFloat("Z", -1000.0f, &pos.z, 1000.0f, 0.1f, 0.1f);
+                Prism::UI::PropertyFloat("X", -1000.0f, &pos.x, 1000.0f, 0.1f);
+                Prism::UI::PropertyFloat("Y", -1000.0f, &pos.y, 1000.0f, 0.1f);
+                Prism::UI::PropertyFloat("Z", -1000.0f, &pos.z, 1000.0f, 0.1f);
                 t->SetLocalPosition(pos);
             }
         }
