@@ -11,15 +11,8 @@ typedef bool (*UIClipboardSetCallback)(const char* text);
 typedef char* (*UIClipboardGetCallback)(void);
 typedef void (*UIClipboardFreeCallback)(char* text);
 
-
-
-// CPU-side font atlas data. The pixel pointer remains valid until UI_FinalizeFontAtlas or UI_Shutdown.
-typedef struct UIFontAtlasData
-{
-    const void* pixels;
-    uint32_t width;
-    uint32_t height;
-} UIFontAtlasData;
+typedef TextureHandle (*UITextureCreateCallback)(void* user_data, const void* rgba_pixels, uint32_t width, uint32_t height);
+typedef void (*UITextureDestroyCallback)(void* user_data, TextureHandle texture);
 
 
 
@@ -29,15 +22,9 @@ bool UI_Init();
 // Shut down the UI system
 void UI_Shutdown();
 
-// Begin input processing for the frame
-void UI_InputBegin();
-
-// Process a single engine event
+// Process a single engine event. Events are queued until the next UI_BeginFrame.
 // Returns true if the UI used the event
 bool UI_ProcessEvent(Event* e);
-
-// End input processing for the frame
-void UI_InputEnd();
 
 // Returns if the UI wants text input to be accepted. Safe to call more than once per frame since it only reads the state.
 bool UI_WantsTextInput();
@@ -46,13 +33,14 @@ bool UI_WantsTextInput();
 // get_text must return owned text that can be released by free_text.
 void UI_SetClipboardCallbacks(UIClipboardSetCallback set_text, UIClipboardGetCallback get_text, UIClipboardFreeCallback free_text);
 
-// Bakes Nuklear's default font into CPU-side RGBA pixels.
-bool UI_BakeFontAtlas(UIFontAtlasData* atlas_data);
+// Supplies the texture operations used for the font atlas without coupling core UI to the renderer.
+void UI_SetTextureCallbacks(UITextureCreateCallback create_texture, UITextureDestroyCallback destroy_texture, void* user_data);
 
-// Completes font setup after the atlas has been uploaded as a generic renderer texture.
-bool UI_FinalizeFontAtlas(TextureHandle font_texture);
+// Starts a UI frame. Widgets may only be submitted between this and UI_BuildDrawList.
+// A previous frame that was never built is discarded.
+void UI_BeginFrame(uint32_t width, uint32_t height, float delta_time);
 
-// Converts and clears the live Nuklear context into immutable generic draw data.
+// Ends the current UI frame and converts it into immutable generic draw data.
 bool UI_BuildDrawList(OverlayDrawList* draw_list);
 
 

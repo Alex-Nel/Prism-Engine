@@ -1,95 +1,301 @@
-#define NK_IMPLEMENTATION
-#define NK_INCLUDE_FIXED_TYPES
-#define NK_INCLUDE_STANDARD_IO
-#define NK_INCLUDE_STANDARD_VARARGS
-#define NK_INCLUDE_DEFAULT_ALLOCATOR
-#define NK_INCLUDE_VERTEX_BUFFER_OUTPUT
-#define NK_INCLUDE_FONT_BAKING
-#define NK_INCLUDE_DEFAULT_FONT
-#include "external/nuklear.h"
-
 #include "ui_core.h"
+#include "log_core.h"
 
+#include <math.h>
+#include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#define CIMGUI_DEFINE_ENUMS_AND_STRUCTS
+#include "cimgui/cimgui.h"
 
 
-static struct nk_context ctx;
-static struct nk_color current_theme_table[NK_COLOR_COUNT];
-static struct nk_draw_null_texture render_null_texture;
-static struct nk_font_atlas font_atlas;
-static struct nk_font* default_font;
-static bool ui_initialized = false;
-static bool font_atlas_initialized = false;
-static bool font_atlas_finalized = false;
-static bool render_texture_handles_ready = false;
+
+// ImGui vertices are copied straight into the overlay draw list
+_Static_assert(sizeof(ImDrawVert) == sizeof(OverlayVertex), "ImDrawVert must match OverlayVertex");
+_Static_assert(offsetof(ImDrawVert, pos) == offsetof(OverlayVertex, position), "ImDrawVert must match OverlayVertex");
+_Static_assert(offsetof(ImDrawVert, uv) == offsetof(OverlayVertex, uv), "ImDrawVert must match OverlayVertex");
+_Static_assert(offsetof(ImDrawVert, col) == offsetof(OverlayVertex, color), "ImDrawVert must match OverlayVertex");
+_Static_assert(sizeof(ImDrawIdx) == sizeof(uint16_t), "Overlay indices are 16-bit");
+
+
+
+#define UI_LAYOUT_STACK_SIZE 16
+#define UI_MAX_CLOSABLE_WINDOWS 32
+#define UI_MAX_COLOR_TARGETS 4
+
+
+
+// Indices match Prism::UIElement
+enum
+{
+    UI_COLOR_TEXT,
+    UI_COLOR_WINDOW,
+    UI_COLOR_HEADER,
+    UI_COLOR_BORDER,
+    UI_COLOR_BUTTON,
+    UI_COLOR_BUTTON_HOVER,
+    UI_COLOR_BUTTON_ACTIVE,
+    UI_COLOR_TOGGLE,
+    UI_COLOR_TOGGLE_HOVER,
+    UI_COLOR_TOGGLE_CURSOR,
+    UI_COLOR_SELECT,
+    UI_COLOR_SELECT_ACTIVE,
+    UI_COLOR_SLIDER,
+    UI_COLOR_SLIDER_CURSOR,
+    UI_COLOR_SLIDER_CURSOR_HOVER,
+    UI_COLOR_SLIDER_CURSOR_ACTIVE,
+    UI_COLOR_PROPERTY,
+    UI_COLOR_EDIT,
+    UI_COLOR_EDIT_CURSOR,
+    UI_COLOR_COMBO,
+    UI_COLOR_CHART,
+    UI_COLOR_CHART_COLOR,
+    UI_COLOR_CHART_COLOR_HIGHLIGHT,
+    UI_COLOR_SCROLLBAR,
+    UI_COLOR_SCROLLBAR_CURSOR,
+    UI_COLOR_SCROLLBAR_CURSOR_HOVER,
+    UI_COLOR_SCROLLBAR_CURSOR_ACTIVE,
+    UI_COLOR_TAB_HEADER,
+    UI_COLOR_COUNT
+};
+
+
+
+
+
+// ImGui style colors driven by each UI element color. Each list ends at -1.
+static const int element_color_targets[UI_COLOR_COUNT][UI_MAX_COLOR_TARGETS] = {
+    [UI_COLOR_TEXT]                    = { ImGuiCol_Text, -1 },
+    [UI_COLOR_WINDOW]                  = { ImGuiCol_WindowBg, ImGuiCol_PopupBg, -1 },
+    [UI_COLOR_HEADER]                  = { ImGuiCol_TitleBg, ImGuiCol_TitleBgActive, ImGuiCol_TitleBgCollapsed, ImGuiCol_MenuBarBg },
+    [UI_COLOR_BORDER]                  = { ImGuiCol_Border, ImGuiCol_Separator, -1 },
+    [UI_COLOR_BUTTON]                  = { ImGuiCol_Button, -1 },
+    [UI_COLOR_BUTTON_HOVER]            = { ImGuiCol_ButtonHovered, ImGuiCol_HeaderHovered, -1 },
+    [UI_COLOR_BUTTON_ACTIVE]           = { ImGuiCol_ButtonActive, ImGuiCol_HeaderActive, -1 },
+    [UI_COLOR_TOGGLE]                  = { ImGuiCol_FrameBg, -1 },
+    [UI_COLOR_TOGGLE_HOVER]            = { ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive, -1 },
+    [UI_COLOR_TOGGLE_CURSOR]           = { ImGuiCol_CheckMark, -1 },
+    [UI_COLOR_SELECT]                  = { -1 },
+    [UI_COLOR_SELECT_ACTIVE]           = { ImGuiCol_Header, -1 },
+    [UI_COLOR_SLIDER]                  = { ImGuiCol_FrameBg, -1 },
+    [UI_COLOR_SLIDER_CURSOR]           = { ImGuiCol_SliderGrab, -1 },
+    [UI_COLOR_SLIDER_CURSOR_HOVER]     = { -1 },
+    [UI_COLOR_SLIDER_CURSOR_ACTIVE]    = { ImGuiCol_SliderGrabActive, -1 },
+    [UI_COLOR_PROPERTY]                = { ImGuiCol_FrameBg, -1 },
+    [UI_COLOR_EDIT]                    = { ImGuiCol_FrameBg, -1 },
+    [UI_COLOR_EDIT_CURSOR]             = { ImGuiCol_InputTextCursor, -1 },
+    [UI_COLOR_COMBO]                   = { ImGuiCol_FrameBg, -1 },
+    [UI_COLOR_CHART]                   = { ImGuiCol_FrameBg, -1 },
+    [UI_COLOR_CHART_COLOR]             = { ImGuiCol_PlotLines, ImGuiCol_PlotHistogram, -1 },
+    [UI_COLOR_CHART_COLOR_HIGHLIGHT]   = { ImGuiCol_PlotLinesHovered, ImGuiCol_PlotHistogramHovered, -1 },
+    [UI_COLOR_SCROLLBAR]               = { ImGuiCol_ScrollbarBg, -1 },
+    [UI_COLOR_SCROLLBAR_CURSOR]        = { ImGuiCol_ScrollbarGrab, -1 },
+    [UI_COLOR_SCROLLBAR_CURSOR_HOVER]  = { ImGuiCol_ScrollbarGrabHovered, -1 },
+    [UI_COLOR_SCROLLBAR_CURSOR_ACTIVE] = { ImGuiCol_ScrollbarGrabActive, -1 },
+    [UI_COLOR_TAB_HEADER]              = { ImGuiCol_Tab, ImGuiCol_TableHeaderBg, -1 },
+};
+
+
+
+
+
+static const uint8_t theme_red[UI_COLOR_COUNT][4] = {
+    [UI_COLOR_TEXT]                    = { 190, 190, 190, 255 },
+    [UI_COLOR_WINDOW]                  = {  30,  33,  40, 215 },
+    [UI_COLOR_HEADER]                  = { 181,  45,  69, 220 },
+    [UI_COLOR_BORDER]                  = {  51,  55,  67, 255 },
+    [UI_COLOR_BUTTON]                  = { 181,  45,  69, 255 },
+    [UI_COLOR_BUTTON_HOVER]            = { 190,  50,  70, 255 },
+    [UI_COLOR_BUTTON_ACTIVE]           = { 195,  55,  75, 255 },
+    [UI_COLOR_TOGGLE]                  = {  51,  55,  67, 255 },
+    [UI_COLOR_TOGGLE_HOVER]            = {  45,  60,  60, 255 },
+    [UI_COLOR_TOGGLE_CURSOR]           = { 181,  45,  69, 255 },
+    [UI_COLOR_SELECT]                  = {  51,  55,  67, 255 },
+    [UI_COLOR_SELECT_ACTIVE]           = { 181,  45,  69, 255 },
+    [UI_COLOR_SLIDER]                  = {  51,  55,  67, 255 },
+    [UI_COLOR_SLIDER_CURSOR]           = { 181,  45,  69, 255 },
+    [UI_COLOR_SLIDER_CURSOR_HOVER]     = { 186,  50,  74, 255 },
+    [UI_COLOR_SLIDER_CURSOR_ACTIVE]    = { 191,  55,  79, 255 },
+    [UI_COLOR_PROPERTY]                = {  51,  55,  67, 255 },
+    [UI_COLOR_EDIT]                    = {  51,  55,  67, 225 },
+    [UI_COLOR_EDIT_CURSOR]             = { 190, 190, 190, 255 },
+    [UI_COLOR_COMBO]                   = {  51,  55,  67, 255 },
+    [UI_COLOR_CHART]                   = {  51,  55,  67, 255 },
+    [UI_COLOR_CHART_COLOR]             = { 170,  40,  60, 255 },
+    [UI_COLOR_CHART_COLOR_HIGHLIGHT]   = { 255,   0,   0, 255 },
+    [UI_COLOR_SCROLLBAR]               = {  30,  33,  40, 255 },
+    [UI_COLOR_SCROLLBAR_CURSOR]        = {  64,  84,  95, 255 },
+    [UI_COLOR_SCROLLBAR_CURSOR_HOVER]  = {  70,  90, 100, 255 },
+    [UI_COLOR_SCROLLBAR_CURSOR_ACTIVE] = {  75,  95, 105, 255 },
+    [UI_COLOR_TAB_HEADER]              = { 181,  45,  69, 220 },
+};
+
+
+
+
+
+static const uint8_t theme_blue[UI_COLOR_COUNT][4] = {
+    [UI_COLOR_TEXT]                    = {  20,  20,  20, 255 },
+    [UI_COLOR_WINDOW]                  = { 202, 212, 214, 215 },
+    [UI_COLOR_HEADER]                  = { 137, 182, 224, 220 },
+    [UI_COLOR_BORDER]                  = { 140, 159, 173, 255 },
+    [UI_COLOR_BUTTON]                  = { 137, 182, 224, 255 },
+    [UI_COLOR_BUTTON_HOVER]            = { 142, 187, 229, 255 },
+    [UI_COLOR_BUTTON_ACTIVE]           = { 147, 192, 234, 255 },
+    [UI_COLOR_TOGGLE]                  = { 177, 210, 210, 255 },
+    [UI_COLOR_TOGGLE_HOVER]            = { 170, 200, 200, 255 },
+    [UI_COLOR_TOGGLE_CURSOR]           = { 137, 182, 224, 255 },
+    [UI_COLOR_SELECT]                  = { 177, 210, 210, 255 },
+    [UI_COLOR_SELECT_ACTIVE]           = { 137, 182, 224, 255 },
+    [UI_COLOR_SLIDER]                  = { 177, 210, 210, 255 },
+    [UI_COLOR_SLIDER_CURSOR]           = { 137, 182, 224, 245 },
+    [UI_COLOR_SLIDER_CURSOR_HOVER]     = { 142, 188, 229, 255 },
+    [UI_COLOR_SLIDER_CURSOR_ACTIVE]    = { 147, 193, 234, 255 },
+    [UI_COLOR_PROPERTY]                = { 210, 210, 210, 255 },
+    [UI_COLOR_EDIT]                    = { 210, 210, 210, 225 },
+    [UI_COLOR_EDIT_CURSOR]             = {  20,  20,  20, 255 },
+    [UI_COLOR_COMBO]                   = { 210, 210, 210, 255 },
+    [UI_COLOR_CHART]                   = { 210, 210, 210, 255 },
+    [UI_COLOR_CHART_COLOR]             = { 137, 182, 224, 255 },
+    [UI_COLOR_CHART_COLOR_HIGHLIGHT]   = { 255,   0,   0, 255 },
+    [UI_COLOR_SCROLLBAR]               = { 190, 200, 200, 255 },
+    [UI_COLOR_SCROLLBAR_CURSOR]        = {  64,  84,  95, 255 },
+    [UI_COLOR_SCROLLBAR_CURSOR_HOVER]  = {  70,  90, 100, 255 },
+    [UI_COLOR_SCROLLBAR_CURSOR_ACTIVE] = {  75,  95, 105, 255 },
+    [UI_COLOR_TAB_HEADER]              = { 137, 182, 224, 220 },
+};
+
+
+
+
+
+
+
+
+
+
+// Row layout state (rows of N equal or fixed-width columns) for the current window or group
+typedef struct UILayout
+{
+    int cols;
+    int index;
+    float height;
+    float item_width;   // Zero for dynamic rows
+    float row_width;
+    float row_start_x;
+    bool window_hidden;
+} UILayout;
+
+
+
+typedef struct UIWindowOpenState
+{
+    ImGuiID id;
+    bool open;
+} UIWindowOpenState;
+
+
+
+
+
+static ImGuiContext* ui_context;
+static bool frame_open;
+
+static UILayout layout_stack[UI_LAYOUT_STACK_SIZE];
+static int layout_depth;
+
+static char pending_tooltip[512];
+static bool has_pending_tooltip;
+
+static UIWindowOpenState window_open_states[UI_MAX_CLOSABLE_WINDOWS];
+static int window_open_state_count;
+
+static bool left_ctrl, right_ctrl, left_shift, right_shift, left_alt, right_alt;
 
 static UIClipboardSetCallback clipboard_set_text;
 static UIClipboardGetCallback clipboard_get_text;
 static UIClipboardFreeCallback clipboard_free_text;
+static char* clipboard_text;
+
+static UITextureCreateCallback texture_create;
+static UITextureDestroyCallback texture_destroy;
+static void* texture_user_data;
 
 
 
 
 
-// Pastes UTF-8 clipboard text into the active Nuklear editor
-static void UI_ClipboardPaste(nk_handle userdata, struct nk_text_edit* edit)
+// Returns system clipboard text to ImGui. ImGui does not free it, so it is kept until the next request.
+static const char* UI_ClipboardGet(ImGuiContext* ctx)
 {
-    (void)userdata;
+    (void)ctx;
 
     if (!clipboard_get_text || !clipboard_free_text)
-        return;
+        return NULL;
 
-    char* text = clipboard_get_text();
-    if (!text)
-        return;
+    if (clipboard_text)
+        clipboard_free_text(clipboard_text);
 
-    nk_textedit_paste(edit, text, nk_strlen(text));
-    clipboard_free_text(text);
+    clipboard_text = clipboard_get_text();
+    return clipboard_text;
 }
 
 
 
 
 
-// Copies a non-null-terminated Nuklear selection to the system clipboard
-static void UI_ClipboardCopy(nk_handle userdata, const char* text, int len)
+// Copies ImGui's selected text to the system clipboard
+static void UI_ClipboardSet(ImGuiContext* ctx, const char* text)
 {
-    (void)userdata;
+    (void)ctx;
 
-    if (!clipboard_set_text || !text || len <= 0)
-        return;
-
-    char* terminated_text = (char*)malloc((size_t)len + 1);
-    if (!terminated_text)
-        return;
-
-    memcpy(terminated_text, text, (size_t)len);
-    terminated_text[len] = '\0';
-    clipboard_set_text(terminated_text);
-    free(terminated_text);
+    if (clipboard_set_text && text)
+        clipboard_set_text(text);
 }
 
 
 
 
 
-// Initializes the Nuklear context
+// Clears the per-frame and per-context state
+static void UI_ResetState(void)
+{
+    frame_open = false;
+    layout_depth = 0;
+    has_pending_tooltip = false;
+    window_open_state_count = 0;
+    left_ctrl = right_ctrl = left_shift = right_shift = left_alt = right_alt = false;
+}
+
+
+
+
+
+// Initializes the ImGui context
 bool UI_Init()
 {
-    if (!nk_init_default(&ctx, 0))
+    if (ui_context)
+        return true;
+
+    ui_context = igCreateContext(NULL);
+    if (!ui_context)
         return false;
 
-    memset(&render_null_texture, 0, sizeof(render_null_texture));
-    memset(&font_atlas, 0, sizeof(font_atlas));
-    default_font = NULL;
-    ui_initialized = true;
-    font_atlas_initialized = false;
-    font_atlas_finalized = false;
-    render_texture_handles_ready = false;
-    ctx.clip.copy = UI_ClipboardCopy;
-    ctx.clip.paste = UI_ClipboardPaste;
+    ImGuiIO* io = igGetIO_Nil();
+    io->IniFilename = NULL;
+    io->LogFilename = NULL;
+    io->BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    io->Fonts->TexDesiredFormat = ImTextureFormat_RGBA32;
+    ImFontAtlas_AddFontDefaultBitmap(io->Fonts, NULL);
+
+    ImGuiPlatformIO* platform_io = igGetPlatformIO_Nil();
+    platform_io->Platform_GetClipboardTextFn = UI_ClipboardGet;
+    platform_io->Platform_SetClipboardTextFn = UI_ClipboardSet;
+
+    igStyleColorsDark(NULL);
+    UI_ResetState();
 
     return true;
 }
@@ -98,283 +304,171 @@ bool UI_Init()
 
 
 
-// Shuts down the UI system
+// Shuts down the UI system. GPU textures are owned by the renderer, which has already shut down.
 void UI_Shutdown()
 {
-    if (font_atlas_initialized)
-        nk_font_atlas_clear(&font_atlas);
+    if (ui_context)
+        igDestroyContext(ui_context);
+    ui_context = NULL;
 
-    if (ui_initialized)
-        nk_free(&ctx);
+    if (clipboard_text && clipboard_free_text)
+        clipboard_free_text(clipboard_text);
+    clipboard_text = NULL;
 
-    memset(&render_null_texture, 0, sizeof(render_null_texture));
-    memset(&font_atlas, 0, sizeof(font_atlas));
-    default_font = NULL;
-    ui_initialized = false;
-    font_atlas_initialized = false;
-    font_atlas_finalized = false;
-    render_texture_handles_ready = false;
+    UI_ResetState();
 }
 
 
 
 
 
-// Starts the input loop for the UI
-void UI_InputBegin()
+// Converts an engine keycode to an ImGui key
+static ImGuiKey UI_TranslateKey(KeyCode key)
 {
-    nk_input_begin(&ctx);
+    if (key >= KEYCODE_A && key <= KEYCODE_Z)
+        return (ImGuiKey)(ImGuiKey_A + (key - KEYCODE_A));
+    if (key >= KEYCODE_0 && key <= KEYCODE_9)
+        return (ImGuiKey)(ImGuiKey_0 + (key - KEYCODE_0));
+    if (key >= KEYCODE_F1 && key <= KEYCODE_F12)
+        return (ImGuiKey)(ImGuiKey_F1 + (key - KEYCODE_F1));
+
+    switch (key)
+    {
+        case KEYCODE_ESCAPE:        return ImGuiKey_Escape;
+        case KEYCODE_DELETE:        return ImGuiKey_Delete;
+        case KEYCODE_GRAVE:         return ImGuiKey_GraveAccent;
+        case KEYCODE_MINUS:         return ImGuiKey_Minus;
+        case KEYCODE_EQUALS:        return ImGuiKey_Equal;
+        case KEYCODE_BACKSPACE:     return ImGuiKey_Backspace;
+        case KEYCODE_TAB:           return ImGuiKey_Tab;
+        case KEYCODE_LEFTBRACKET:   return ImGuiKey_LeftBracket;
+        case KEYCODE_RIGHTBRACKET:  return ImGuiKey_RightBracket;
+        case KEYCODE_BACKSLASH:     return ImGuiKey_Backslash;
+        case KEYCODE_CAPSLOCK:      return ImGuiKey_CapsLock;
+        case KEYCODE_SEMICOLON:     return ImGuiKey_Semicolon;
+        case KEYCODE_APOSTROPHE:    return ImGuiKey_Apostrophe;
+        case KEYCODE_ENTER:         return ImGuiKey_Enter;
+        case KEYCODE_COMMA:         return ImGuiKey_Comma;
+        case KEYCODE_PERIOD:        return ImGuiKey_Period;
+        case KEYCODE_SLASH:         return ImGuiKey_Slash;
+        case KEYCODE_SPACE:         return ImGuiKey_Space;
+        case KEYCODE_LEFTSHIFT:     return ImGuiKey_LeftShift;
+        case KEYCODE_RIGHTSHIFT:    return ImGuiKey_RightShift;
+        case KEYCODE_LEFTCTRL:      return ImGuiKey_LeftCtrl;
+        case KEYCODE_RIGHTCTRL:     return ImGuiKey_RightCtrl;
+        case KEYCODE_LEFTALT:       return ImGuiKey_LeftAlt;
+        case KEYCODE_RIGHTALT:      return ImGuiKey_RightAlt;
+        case KEYCODE_UPARROW:       return ImGuiKey_UpArrow;
+        case KEYCODE_RIGHTARROW:    return ImGuiKey_RightArrow;
+        case KEYCODE_DOWNARROW:     return ImGuiKey_DownArrow;
+        case KEYCODE_LEFTARROW:     return ImGuiKey_LeftArrow;
+        default:                    return ImGuiKey_None;
+    }
 }
 
 
 
 
 
-// Processes engine events to see if they relate to any active UI
+// Tracks left/right modifier keys and forwards the combined modifier state, which ImGui uses for shortcuts
+static void UI_UpdateModifiers(ImGuiIO* io, KeyCode key, bool down)
+{
+    switch (key)
+    {
+        case KEYCODE_LEFTCTRL:   left_ctrl = down;   break;
+        case KEYCODE_RIGHTCTRL:  right_ctrl = down;  break;
+        case KEYCODE_LEFTSHIFT:  left_shift = down;  break;
+        case KEYCODE_RIGHTSHIFT: right_shift = down; break;
+        case KEYCODE_LEFTALT:    left_alt = down;    break;
+        case KEYCODE_RIGHTALT:   right_alt = down;   break;
+        default:                 return;
+    }
+
+    ImGuiIO_AddKeyEvent(io, ImGuiMod_Ctrl, left_ctrl || right_ctrl);
+    ImGuiIO_AddKeyEvent(io, ImGuiMod_Shift, left_shift || right_shift);
+    ImGuiIO_AddKeyEvent(io, ImGuiMod_Alt, left_alt || right_alt);
+}
+
+
+
+
+
+// Queues engine events for ImGui. Capture flags come from the previous frame.
 bool UI_ProcessEvent(Event* e)
 {
-    if (e->type == EVENT_MOUSE_MOVED)
-    {
-        nk_input_motion(&ctx, (int)e->mouse_state.x, (int)e->mouse_state.y);
-    }
-    else if (e->type == EVENT_MOUSE_BUTTON_PRESSED || e->type == EVENT_MOUSE_BUTTON_RELEASED)
-    {
-        int down = (e->type == EVENT_MOUSE_BUTTON_PRESSED) ? 1 : 0;
-        int id = -1;
-        if (e->mouse_button.button == MOUSE_BUTTON_LEFT)
-            id = NK_BUTTON_LEFT;
-        else if (e->mouse_button.button == MOUSE_BUTTON_RIGHT)
-            id = NK_BUTTON_RIGHT;
-        else if (e->mouse_button.button == MOUSE_BUTTON_MIDDLE)
-            id = NK_BUTTON_MIDDLE;
-        
-        if (id != -1)
-            nk_input_button(&ctx, (enum nk_buttons)id, (int)ctx.input.mouse.pos.x, (int)ctx.input.mouse.pos.y, down);
-    }
-    else if (e->type == EVENT_MOUSEWHEEL_SCROLLED)
-    {
-        struct nk_vec2 scroll;
-        scroll.x = 0;
-        scroll.y = e->mouse_scroll.delta_y;
-        nk_input_scroll(&ctx, scroll);
-    }
-    else if (e->type == EVENT_KEY_PRESSED || e->type == EVENT_KEY_RELEASED)
-    {
-        int down = (e->type == EVENT_KEY_PRESSED) ? 1 : 0;
-        
-        // if (e->key.key == KEYCODE_LEFTCTRL || e->key.key == KEYCODE_RIGHTCTRL)        nk_input_key(&ctx, NK_KEY_CTRL, down);
-        // else if (e->key.key == KEYCODE_LEFTSHIFT || e->key.key == KEYCODE_RIGHTSHIFT) nk_input_key(&ctx, NK_KEY_SHIFT, down);
-        if (e->key.key == KEYCODE_LEFTCTRL || e->key.key == KEYCODE_RIGHTCTRL)         nk_input_key(&ctx, NK_KEY_CTRL, down);
-        else if (e->key.key == KEYCODE_LEFTSHIFT || e->key.key == KEYCODE_RIGHTSHIFT)  nk_input_key(&ctx, NK_KEY_SHIFT, down);
-        else if (e->key.key == KEYCODE_LEFTALT || e->key.key == KEYCODE_RIGHTALT)       nk_input_key(&ctx, NK_KEY_ALT, down);
-        else if (e->key.key == KEYCODE_DELETE)     nk_input_key(&ctx, NK_KEY_DEL, down);
-        else if (e->key.key == KEYCODE_ENTER)      nk_input_key(&ctx, NK_KEY_ENTER, down);
-        else if (e->key.key == KEYCODE_TAB)        nk_input_key(&ctx, NK_KEY_TAB, down);
-        else if (e->key.key == KEYCODE_BACKSPACE)  nk_input_key(&ctx, NK_KEY_BACKSPACE, down);
-        else if (e->key.key == KEYCODE_LEFTARROW)  nk_input_key(&ctx, NK_KEY_LEFT, down);
-        else if (e->key.key == KEYCODE_RIGHTARROW) nk_input_key(&ctx, NK_KEY_RIGHT, down);
-        else if (e->key.key == KEYCODE_UPARROW)    nk_input_key(&ctx, NK_KEY_UP, down);
-        else if (e->key.key == KEYCODE_DOWNARROW)  nk_input_key(&ctx, NK_KEY_DOWN, down);
-        else if (e->key.key == KEYCODE_C)          nk_input_key(&ctx, NK_KEY_COPY, down && ctx.input.keyboard.keys[NK_KEY_CTRL].down);
-        else if (e->key.key == KEYCODE_V)          nk_input_key(&ctx, NK_KEY_PASTE, down && ctx.input.keyboard.keys[NK_KEY_CTRL].down);
-        else if (e->key.key == KEYCODE_X)          nk_input_key(&ctx, NK_KEY_CUT, down && ctx.input.keyboard.keys[NK_KEY_CTRL].down);
-        else if (e->key.key == KEYCODE_A)          nk_input_key(&ctx, NK_KEY_TEXT_SELECT_ALL, down && ctx.input.keyboard.keys[NK_KEY_CTRL].down);
-    }
-    else if (e->type == EVENT_TEXT_INPUT)
-    {
-        nk_input_glyph(&ctx, e->text_input.text);
-    }
-    
-    if (nk_item_is_any_active(&ctx) || nk_window_is_any_hovered(&ctx))
-    {
-        return true;
-    }
+    if (!ui_context || !e)
+        return false;
 
-    return false;
+    ImGuiIO* io = igGetIO_Nil();
+
+    switch (e->type)
+    {
+        case EVENT_MOUSE_MOVED:
+            ImGuiIO_AddMousePosEvent(io, e->mouse_state.x, e->mouse_state.y);
+            return io->WantCaptureMouse;
+
+        case EVENT_MOUSE_BUTTON_PRESSED:
+        case EVENT_MOUSE_BUTTON_RELEASED:
+        {
+            int button = -1;
+            if (e->mouse_button.button == MOUSE_BUTTON_LEFT)
+                button = 0;
+            else if (e->mouse_button.button == MOUSE_BUTTON_RIGHT)
+                button = 1;
+            else if (e->mouse_button.button == MOUSE_BUTTON_MIDDLE)
+                button = 2;
+
+            if (button != -1)
+                ImGuiIO_AddMouseButtonEvent(io, button, e->type == EVENT_MOUSE_BUTTON_PRESSED);
+
+            return io->WantCaptureMouse;
+        }
+
+        case EVENT_MOUSEWHEEL_SCROLLED:
+            ImGuiIO_AddMouseWheelEvent(io, 0.0f, e->mouse_scroll.delta_y);
+            return io->WantCaptureMouse;
+
+        case EVENT_KEY_PRESSED:
+        case EVENT_KEY_RELEASED:
+        {
+            bool down = e->type == EVENT_KEY_PRESSED;
+            UI_UpdateModifiers(io, e->key.key, down);
+            ImGuiKey key = UI_TranslateKey(e->key.key);
+            if (key != ImGuiKey_None)
+                ImGuiIO_AddKeyEvent(io, key, down);
+            return io->WantCaptureKeyboard;
+        }
+
+        case EVENT_TEXT_INPUT:
+            ImGuiIO_AddInputCharactersUTF8(io, e->text_input.text);
+            return io->WantCaptureKeyboard;
+
+        case EVENT_WINDOW_FOCUS_GAINED:
+            ImGuiIO_AddFocusEvent(io, true);
+            return false;
+
+        case EVENT_WINDOW_FOCUS_LOST:
+            // ImGui releases all keys on focus loss, so the tracked modifiers must follow
+            ImGuiIO_AddFocusEvent(io, false);
+            left_ctrl = right_ctrl = left_shift = right_shift = left_alt = right_alt = false;
+            return false;
+
+        default:
+            return false;
+    }
 }
 
 
 
 
 
-// Ends the input loop for the UI
-void UI_InputEnd()
-{
-    nk_input_end(&ctx);
-}
-
-
-
-
-
-// Returns if the UI wants text input to be accepted.
-// A window keeps edit.active set for as long as one of its text fields holds keyboard focus
+// Returns if the UI wants text input to be accepted
 bool UI_WantsTextInput()
 {
-    for (struct nk_window* win = ctx.begin; win != NULL; win = win->next)
-    {
-        if (win->edit.active)
-            return true;
-    }
-
-    return false;
-}
-
-
-
-
-
-// Bakes the default font atlas for upload through the renderer's texture API
-bool UI_BakeFontAtlas(UIFontAtlasData* atlas_data)
-{
-    if (!atlas_data || !ui_initialized || font_atlas_initialized)
+    if (!ui_context)
         return false;
 
-    memset(atlas_data, 0, sizeof(*atlas_data));
-    nk_font_atlas_init_default(&font_atlas);
-    font_atlas_initialized = true;
-    nk_font_atlas_begin(&font_atlas);
-    
-    default_font = nk_font_atlas_add_default(&font_atlas, 13.0f, NULL);
-    int width = 0;
-    int height = 0;
-    const void* pixels = nk_font_atlas_bake(&font_atlas, &width, &height, NK_FONT_ATLAS_RGBA32);
-    
-    if (!default_font || !pixels || width <= 0 || height <= 0)
-    {
-        nk_font_atlas_clear(&font_atlas);
-        memset(&font_atlas, 0, sizeof(font_atlas));
-        default_font = NULL;
-        font_atlas_initialized = false;
-        return false;
-    }
-
-    atlas_data->pixels = pixels;
-    atlas_data->width = (uint32_t)width;
-    atlas_data->height = (uint32_t)height;
-    
-    return true;
-}
-
-
-
-
-
-// Connects the uploaded atlas texture to Nuklear's draw commands
-bool UI_FinalizeFontAtlas(TextureHandle font_texture)
-{
-    if (!ui_initialized || !font_atlas_initialized || font_atlas_finalized || !default_font || font_texture.id == 0)
-        return false;
-
-    nk_font_atlas_end(&font_atlas, nk_handle_id((int)font_texture.id), &render_null_texture);
-    nk_style_set_font(&ctx, &default_font->handle);
-    font_atlas_finalized = true;
-    render_texture_handles_ready = true;
-
-    return true;
-}
-
-
-
-
-
-// Converts immediate-mode commands on the update thread into an immutable draw list
-bool UI_BuildDrawList(OverlayDrawList* draw_list)
-{
-    if (!draw_list)
-        return false;
-
-    OverlayDrawList_Reset(draw_list);
-    if (!render_texture_handles_ready)
-    {
-        nk_clear(&ctx);
-        return true;
-    }
-    
-    // This is the generic vertex layout shared by immediate and retained UI
-    static const struct nk_draw_vertex_layout_element vertex_layout[] = {
-        {NK_VERTEX_POSITION, NK_FORMAT_FLOAT, NK_OFFSETOF(OverlayVertex, position)},
-        {NK_VERTEX_TEXCOORD, NK_FORMAT_FLOAT, NK_OFFSETOF(OverlayVertex, uv)},
-        {NK_VERTEX_COLOR, NK_FORMAT_R8G8B8A8, NK_OFFSETOF(OverlayVertex, color)},
-        {NK_VERTEX_LAYOUT_END}
-    };
-
-    struct nk_convert_config config;
-    memset(&config, 0, sizeof(config));
-    config.tex_null = render_null_texture;
-    config.vertex_layout = vertex_layout;
-    config.vertex_size = sizeof(OverlayVertex);
-    config.vertex_alignment = NK_ALIGNOF(OverlayVertex);
-    config.global_alpha = 1.0f;
-    config.shape_AA = NK_ANTI_ALIASING_ON;
-    config.line_AA = NK_ANTI_ALIASING_ON;
-    config.circle_segment_count = 22;
-    config.curve_segment_count = 22;
-    config.arc_segment_count = 22;
-
-    // Nuklear converts its live widget state into temporary buffers
-    struct nk_buffer command_buffer, vertex_buffer, index_buffer;
-    nk_buffer_init_default(&command_buffer);
-    nk_buffer_init_default(&vertex_buffer);
-    nk_buffer_init_default(&index_buffer);
-
-    bool success = false;
-    if (nk_convert(&ctx, &command_buffer, &vertex_buffer, &index_buffer, &config) == NK_CONVERT_SUCCESS)
-    {
-        uint32_t command_count = 0;
-        const struct nk_draw_command* command;
-        nk_draw_foreach(command, &ctx, &command_buffer)
-        {
-            if (command->elem_count > 0)
-                command_count++;
-        }
-
-        // Translate Nuklear draw commands into the renderer's generic overlay format
-        OverlayDrawCmd* commands = command_count > 0
-            ? (OverlayDrawCmd*)malloc(command_count * sizeof(OverlayDrawCmd))
-            : NULL;
-        
-
-        if (command_count == 0 || commands)
-        {
-            uint32_t command_index = 0;
-            uint32_t index_offset = 0;
-            nk_draw_foreach(command, &ctx, &command_buffer)
-            {
-                if (command->elem_count == 0)
-                    continue;
-                OverlayDrawCmd* output = &commands[command_index++];
-                output->index_offset = index_offset;
-                output->index_count = command->elem_count;
-                output->texture = (TextureHandle){(uint32_t)command->texture.id};
-                output->clip_x = command->clip_rect.x;
-                output->clip_y = command->clip_rect.y;
-                output->clip_w = command->clip_rect.w;
-                output->clip_h = command->clip_rect.h;
-                output->flags = 0;
-                index_offset += command->elem_count;
-            }
-
-            // The frame-owned list copies the temporary data before the buffers are freed
-            success = OverlayDrawList_Assign(
-                draw_list,
-                (const OverlayVertex*)nk_buffer_memory(&vertex_buffer),
-                (uint32_t)(vertex_buffer.needed / sizeof(OverlayVertex)),
-                (const uint16_t*)nk_buffer_memory(&index_buffer),
-                (uint32_t)(index_buffer.needed / sizeof(uint16_t)),
-                commands,
-                command_count);
-
-            free(commands);
-        }
-    }
-
-    nk_clear(&ctx);
-    nk_buffer_free(&command_buffer);
-    nk_buffer_free(&vertex_buffer);
-    nk_buffer_free(&index_buffer);
-    
-    return success;
+    return igGetIO_Nil()->WantTextInput;
 }
 
 
@@ -393,20 +487,391 @@ void UI_SetClipboardCallbacks(UIClipboardSetCallback set_text, UIClipboardGetCal
 
 
 
-// Starts rendering a UI window with chosen flags
-bool UI_BeginWindow(const char* id, const char* title, float x, float y, float width, float height, int flags)
+// Supplies texture operations from the engine integration layer
+void UI_SetTextureCallbacks(UITextureCreateCallback create_texture, UITextureDestroyCallback destroy_texture, void* user_data)
 {
-    return nk_begin_titled(&ctx, id, title, nk_rect(x, y, width, height), (nk_flags)flags);
+    texture_create = create_texture;
+    texture_destroy = destroy_texture;
+    texture_user_data = user_data;
 }
 
 
 
 
 
-// Ends immediate rendering of a UI window
+// Starts a new ImGui frame, discarding one that was never built
+void UI_BeginFrame(uint32_t width, uint32_t height, float delta_time)
+{
+    if (!ui_context)
+        return;
+
+    if (frame_open)
+        igEndFrame();
+
+    ImGuiIO* io = igGetIO_Nil();
+    io->DisplaySize = (ImVec2_c){ (float)width, (float)height };
+    io->DeltaTime = delta_time > 0.0f ? delta_time : (1.0f / 60.0f);
+    igNewFrame();
+
+    frame_open = true;
+    layout_depth = 0;
+    has_pending_tooltip = false;
+}
+
+
+
+
+
+// Handles the texture requests ImGui made while building the frame.
+// Destroys are safe immediately because the render thread drains submitted frames before running renderer commands.
+static void UI_UpdateTextures(void)
+{
+    ImGuiPlatformIO* platform_io = igGetPlatformIO_Nil();
+
+    for (int i = 0; i < platform_io->Textures.Size; i++)
+    {
+        ImTextureData* texture = platform_io->Textures.Data[i];
+
+        if (texture->Status == ImTextureStatus_WantDestroy)
+        {
+            if (texture_destroy && texture->TexID != ImTextureID_Invalid)
+                texture_destroy(texture_user_data, (TextureHandle){ (uint32_t)texture->TexID });
+
+            ImTextureData_SetTexID(texture, ImTextureID_Invalid);
+            ImTextureData_SetStatus(texture, ImTextureStatus_Destroyed);
+        }
+        else if (texture->Status == ImTextureStatus_WantCreate || texture->Status == ImTextureStatus_WantUpdates)
+        {
+            // The renderer has no partial texture uploads, so updates replace the whole texture
+            if (!texture_create || !texture->Pixels || texture->Format != ImTextureFormat_RGBA32)
+                continue;
+
+            TextureHandle created = texture_create(texture_user_data, texture->Pixels, (uint32_t)texture->Width, (uint32_t)texture->Height);
+            if (created.id == 0)
+            {
+                Log_Warning("WARNING: Failed to upload an immediate UI texture");
+                continue;
+            }
+
+            if (texture_destroy && texture->TexID != ImTextureID_Invalid)
+                texture_destroy(texture_user_data, (TextureHandle){ (uint32_t)texture->TexID });
+
+            ImTextureData_SetTexID(texture, (ImTextureID)created.id);
+            ImTextureData_SetStatus(texture, ImTextureStatus_OK);
+        }
+    }
+}
+
+
+
+
+
+// Converts immediate-mode commands on the update thread into an immutable draw list
+bool UI_BuildDrawList(OverlayDrawList* draw_list)
+{
+    if (!draw_list)
+        return false;
+
+    OverlayDrawList_Reset(draw_list);
+    if (!ui_context || !frame_open)
+        return true;
+
+    igRender();
+    frame_open = false;
+    UI_UpdateTextures();
+
+    ImDrawData* draw_data = igGetDrawData();
+    if (!draw_data || !draw_data->Valid || draw_data->TotalVtxCount <= 0 || draw_data->TotalIdxCount <= 0)
+        return true;
+
+    // Every window is merged into one draw list that uses 16-bit indices
+    if (draw_data->TotalVtxCount > 65535)
+        return false;
+
+    uint32_t command_capacity = 0;
+    for (int n = 0; n < draw_data->CmdLists.Size; n++)
+        command_capacity += (uint32_t)draw_data->CmdLists.Data[n]->CmdBuffer.Size;
+
+    OverlayVertex* vertices = (OverlayVertex*)malloc((size_t)draw_data->TotalVtxCount * sizeof(OverlayVertex));
+    uint16_t* indices = (uint16_t*)malloc((size_t)draw_data->TotalIdxCount * sizeof(uint16_t));
+    OverlayDrawCmd* commands = command_capacity > 0 ? (OverlayDrawCmd*)malloc(command_capacity * sizeof(OverlayDrawCmd)) : NULL;
+
+    bool success = false;
+    if (vertices && indices && (commands || command_capacity == 0))
+    {
+        float display_w = draw_data->DisplaySize.x;
+        float display_h = draw_data->DisplaySize.y;
+
+        uint32_t vertex_base = 0;
+        uint32_t index_base = 0;
+        uint32_t command_count = 0;
+
+        for (int n = 0; n < draw_data->CmdLists.Size; n++)
+        {
+            ImDrawList* list = draw_data->CmdLists.Data[n];
+
+            // Each list indexes its own vertices, so indices are rebased onto the merged buffer
+            memcpy(&vertices[vertex_base], list->VtxBuffer.Data, (size_t)list->VtxBuffer.Size * sizeof(ImDrawVert));
+            for (int i = 0; i < list->IdxBuffer.Size; i++)
+                indices[index_base + (uint32_t)i] = (uint16_t)(list->IdxBuffer.Data[i] + vertex_base);
+
+            for (int c = 0; c < list->CmdBuffer.Size; c++)
+            {
+                ImDrawCmd* cmd = &list->CmdBuffer.Data[c];
+                if (cmd->UserCallback || cmd->ElemCount == 0)
+                    continue;
+
+                float clip_x0 = fmaxf(cmd->ClipRect.x - draw_data->DisplayPos.x, 0.0f);
+                float clip_y0 = fmaxf(cmd->ClipRect.y - draw_data->DisplayPos.y, 0.0f);
+                float clip_x1 = fminf(cmd->ClipRect.z - draw_data->DisplayPos.x, display_w);
+                float clip_y1 = fminf(cmd->ClipRect.w - draw_data->DisplayPos.y, display_h);
+
+                // The overlay renderer treats an empty clip rect as unclipped
+                if (clip_x1 <= clip_x0 || clip_y1 <= clip_y0)
+                    continue;
+
+                // Resolved directly because ImDrawCmd_GetTexID asserts on a texture that failed to upload
+                ImTextureID texture_id = cmd->TexRef._TexData ? cmd->TexRef._TexData->TexID : cmd->TexRef._TexID;
+
+                OverlayDrawCmd* output = &commands[command_count++];
+                output->index_offset = index_base + cmd->IdxOffset;
+                output->index_count = cmd->ElemCount;
+                output->texture = (TextureHandle){ (uint32_t)texture_id };
+                output->clip_x = clip_x0;
+                output->clip_y = clip_y0;
+                output->clip_w = clip_x1 - clip_x0;
+                output->clip_h = clip_y1 - clip_y0;
+                output->flags = 0;
+            }
+
+            vertex_base += (uint32_t)list->VtxBuffer.Size;
+            index_base += (uint32_t)list->IdxBuffer.Size;
+        }
+
+        // The frame-owned list copies the temporary data before it is freed
+        success = OverlayDrawList_Assign(draw_list, vertices, vertex_base, indices, index_base, commands, command_count);
+    }
+
+    free(vertices);
+    free(indices);
+    free(commands);
+    
+    return success;
+}
+
+
+
+
+
+// Returns the layout of the innermost window or group
+static UILayout* UI_CurrentLayout(void)
+{
+    if (layout_depth <= 0 || layout_depth > UI_LAYOUT_STACK_SIZE)
+        return NULL;
+
+    return &layout_stack[layout_depth - 1];
+}
+
+
+
+
+
+// Starts a fresh layout for a window or group. The depth is still tracked past the stack size so pops stay balanced.
+static UILayout* UI_PushLayout(void)
+{
+    layout_depth++;
+
+    UILayout* layout = UI_CurrentLayout();
+    if (layout)
+        memset(layout, 0, sizeof(*layout));
+
+    return layout;
+}
+
+
+
+
+
+// Restores the layout of the enclosing window or group
+static void UI_PopLayout(void)
+{
+    if (layout_depth > 0)
+        layout_depth--;
+}
+
+
+
+
+
+// Places the next widget in the current layout row and returns its cell size. A zero size means ImGui's default.
+static ImVec2_c UI_ItemBegin(void)
+{
+    ImVec2_c size = { 0.0f, 0.0f };
+
+    UILayout* row = UI_CurrentLayout();
+    if (!row || row->cols <= 0)
+        return size;
+
+    float spacing = igGetStyle()->ItemSpacing.x;
+    float width = row->item_width;
+
+    if (width <= 0.0f)
+        width = (row->row_width - spacing * (float)(row->cols - 1)) / (float)row->cols;
+
+    if (width < 1.0f)
+        width = 1.0f;
+
+    int column = row->index % row->cols;
+    if (column > 0)
+        igSameLine(row->row_start_x + (float)column * (width + spacing), 0.0f);
+
+    row->index++;
+
+    igSetNextItemWidth(width);
+    size.x = width;
+    size.y = row->height;
+
+    return size;
+}
+
+
+
+
+
+// Shows a pending tooltip if the widget that was just submitted is hovered
+static void UI_ItemEnd(void)
+{
+    if (!has_pending_tooltip)
+        return;
+
+    if (igIsItemHovered(ImGuiHoveredFlags_ForTooltip))
+        igSetTooltip("%s", pending_tooltip);
+
+    has_pending_tooltip = false;
+}
+
+
+
+
+
+// Starts a new layout row in the current window or group
+static void UI_SetLayoutRow(float item_height, float item_width, int cols)
+{
+    UILayout* row = UI_CurrentLayout();
+    
+    if (!row)
+        return;
+
+    row->cols = cols > 0 ? cols : 0;
+    row->index = 0;
+    row->height = item_height;
+    row->item_width = item_width;
+    row->row_width = igGetContentRegionAvail().x;
+    row->row_start_x = igGetCursorPosX();
+}
+
+
+
+
+
+// Returns the persistent open flag of a closable window, or NULL if there is no room to track it
+static bool* UI_GetWindowOpenState(const char* id)
+{
+    ImGuiID key = igGetID_Str(id);
+
+    for (int i = 0; i < window_open_state_count; i++)
+    {
+        if (window_open_states[i].id == key)
+            return &window_open_states[i].open;
+    }
+
+    if (window_open_state_count >= UI_MAX_CLOSABLE_WINDOWS)
+        return NULL;
+
+    window_open_states[window_open_state_count].id = key;
+    window_open_states[window_open_state_count].open = true;
+
+    return &window_open_states[window_open_state_count++].open;
+}
+
+
+
+
+
+// Converts engine window flags, which enable features, into ImGui flags, which disable them
+static ImGuiWindowFlags UI_TranslateWindowFlags(int flags)
+{
+    ImGuiWindowFlags result = ImGuiWindowFlags_None;
+
+    if (!(flags & UI_WINDOW_MOVABLE))
+        result |= ImGuiWindowFlags_NoMove;
+    if (!(flags & UI_WINDOW_SCALABLE))
+        result |= ImGuiWindowFlags_NoResize;
+    if (!(flags & UI_WINDOW_TITLE))
+        result |= ImGuiWindowFlags_NoTitleBar;
+    if (!(flags & UI_WINDOW_MINIMIZABLE))
+        result |= ImGuiWindowFlags_NoCollapse;
+    if (flags & UI_WINDOW_NO_SCROLLBAR)
+        result |= ImGuiWindowFlags_NoScrollbar;
+    if (flags & UI_WINDOW_BACKGROUND)
+        result |= ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing;
+    if (flags & UI_WINDOW_NO_INPUT)
+        result |= ImGuiWindowFlags_NoInputs;
+
+    return result;
+}
+
+
+
+
+
+// Starts rendering a UI window with chosen flags
+bool UI_BeginWindow(const char* id, const char* title, float x, float y, float width, float height, int flags)
+{
+    // "###" keeps the window's identity on the id while the visible title is free to change
+    char label[512];
+    snprintf(label, sizeof(label), "%s###%s", title ? title : "", id ? id : "");
+
+    UILayout* layout = UI_PushLayout();
+
+    bool* open = (flags & UI_WINDOW_CLOSABLE) ? UI_GetWindowOpenState(id ? id : "") : NULL;
+
+    if (open && !*open)
+    {
+        if (layout)
+            layout->window_hidden = true;
+
+        return false;
+    }
+
+    igSetNextWindowPos((ImVec2_c){ x, y }, ImGuiCond_FirstUseEver, (ImVec2_c){ 0.0f, 0.0f });
+    igSetNextWindowSize((ImVec2_c){ width, height }, ImGuiCond_FirstUseEver);
+
+    bool bordered = (flags & UI_WINDOW_BORDERED) != 0;
+    if (!bordered)
+        igPushStyleVar_Float(ImGuiStyleVar_WindowBorderSize, 0.0f);
+
+    bool visible = igBegin(label, open, UI_TranslateWindowFlags(flags));
+
+    if (!bordered)
+        igPopStyleVar(1);
+
+    return visible;
+}
+
+
+
+
+
+// Ends immediate rendering of a UI window. Must be called even when UI_BeginWindow returned false.
 void UI_EndWindow()
 {
-    nk_end(&ctx);
+    UILayout* layout = UI_CurrentLayout();
+    bool hidden = layout && layout->window_hidden;
+    UI_PopLayout();
+
+    if (!hidden)
+        igEnd();
 }
 
 
@@ -416,7 +881,7 @@ void UI_EndWindow()
 // Lays a dynamic row in a UI window
 void UI_LayoutRowDynamic(float item_height, int cols)
 {
-    nk_layout_row_dynamic(&ctx, item_height, cols);
+    UI_SetLayoutRow(item_height, 0.0f, cols);
 }
 
 
@@ -426,7 +891,7 @@ void UI_LayoutRowDynamic(float item_height, int cols)
 // Lays a fixed-width row in a UI window
 void UI_LayoutRowStatic(float item_height, int item_width, int cols)
 {
-    nk_layout_row_static(&ctx, item_height, item_width, cols);
+    UI_SetLayoutRow(item_height, (float)item_width, cols);
 }
 
 
@@ -436,7 +901,11 @@ void UI_LayoutRowStatic(float item_height, int item_width, int cols)
 // Draws a UI button with a label
 bool UI_Button(const char* label)
 {
-    return nk_button_label(&ctx, label);
+    ImVec2_c size = UI_ItemBegin();
+    bool clicked = igButton(label, size);
+    UI_ItemEnd();
+
+    return clicked;
 }
 
 
@@ -446,7 +915,9 @@ bool UI_Button(const char* label)
 // Draws a basic label in a window
 void UI_Label(const char* text)
 {
-    nk_label(&ctx, text, NK_TEXT_LEFT);
+    UI_ItemBegin();
+    igTextUnformatted(text, NULL);
+    UI_ItemEnd();
 }
 
 
@@ -456,7 +927,11 @@ void UI_Label(const char* text)
 // Draws a label that wraps to fit its layout bounds
 void UI_LabelWrapped(const char* text)
 {
-    nk_label_wrap(&ctx, text);
+    ImVec2_c size = UI_ItemBegin();
+    igPushTextWrapPos(size.x > 0.0f ? igGetCursorPosX() + size.x : 0.0f);
+    igTextUnformatted(text, NULL);
+    igPopTextWrapPos();
+    UI_ItemEnd();
 }
 
 
@@ -466,10 +941,29 @@ void UI_LabelWrapped(const char* text)
 // Draws an item that can be selected and deselected
 bool UI_Selectable(const char* label, bool* selected)
 {
-    int is_selected = *selected ? 1 : 0;
-    bool changed = nk_selectable_label(&ctx, label, NK_TEXT_LEFT, &is_selected);
-    *selected = is_selected != 0;
+    ImVec2_c size = UI_ItemBegin();
+    bool changed = igSelectable_BoolPtr(label, selected, ImGuiSelectableFlags_None, size);
+    UI_ItemEnd();
     return changed;
+}
+
+
+
+
+
+// Rounds a slider value to the nearest step from its minimum
+static float UI_SnapFloat(float value, float min, float max, float step)
+{
+    float snapped = min + roundf((value - min) / step) * step;
+    return snapped < min ? min : (snapped > max ? max : snapped);
+}
+
+
+
+static int UI_SnapInt(int value, int min, int max, int step)
+{
+    int snapped = min + ((value - min + step / 2) / step) * step;
+    return snapped < min ? min : (snapped > max ? max : snapped);
 }
 
 
@@ -479,7 +973,17 @@ bool UI_Selectable(const char* label, bool* selected)
 // Draws a slider that counts in floats
 bool UI_SliderFloat(float min, float* val, float max, float step)
 {
-    return nk_slider_float(&ctx, min, val, max, step);
+    UI_ItemBegin();
+    igPushID_Ptr(val);
+
+    bool changed = igSliderFloat("##value", val, min, max, "%.3f", ImGuiSliderFlags_None);
+    igPopID();
+
+    if (changed && step > 0.0f)
+        *val = UI_SnapFloat(*val, min, max, step);
+
+    UI_ItemEnd();
+    return changed;
 }
 
 
@@ -489,7 +993,17 @@ bool UI_SliderFloat(float min, float* val, float max, float step)
 // Draws a slider that counts in ints
 bool UI_SliderInt(int min, int* val, int max, int step)
 {
-    return nk_slider_int(&ctx, min, val, max, step);
+    UI_ItemBegin();
+    igPushID_Ptr(val);
+
+    bool changed = igSliderInt("##value", val, min, max, "%d", ImGuiSliderFlags_None);
+    igPopID();
+
+    if (changed && step > 1)
+        *val = UI_SnapInt(*val, min, max, step);
+
+    UI_ItemEnd();
+    return changed;
 }
 
 
@@ -499,9 +1013,23 @@ bool UI_SliderInt(int min, int* val, int max, int step)
 // Draws an optionally interactive progress bar
 bool UI_ProgressBar(uint32_t* value, uint32_t max, bool modifiable)
 {
-    nk_size current = (nk_size)*value;
-    bool changed = nk_progress(&ctx, &current, (nk_size)max, modifiable ? 1 : 0);
-    *value = (uint32_t)current;
+    ImVec2_c size = UI_ItemBegin();
+    bool changed = false;
+
+    if (modifiable)
+    {
+        uint32_t min = 0;
+        igPushID_Ptr(value);
+        changed = igSliderScalar("##value", ImGuiDataType_U32, value, &min, &max, "%u", ImGuiSliderFlags_None);
+        igPopID();
+    }
+    else
+    {
+        float fraction = max > 0 ? (float)*value / (float)max : 0.0f;
+        igProgressBar(fraction, size, NULL);
+    }
+
+    UI_ItemEnd();
     return changed;
 }
 
@@ -512,9 +1040,9 @@ bool UI_ProgressBar(uint32_t* value, uint32_t max, bool modifiable)
 // Draws a checkbox
 bool UI_Checkbox(const char* label, bool* active)
 {
-    int is_active = *active ? 1 : 0;
-    bool clicked = nk_checkbox_label(&ctx, label, &is_active);
-    *active = is_active != 0;
+    UI_ItemBegin();
+    bool clicked = igCheckbox(label, active);
+    UI_ItemEnd();
     return clicked;
 }
 
@@ -525,27 +1053,68 @@ bool UI_Checkbox(const char* label, bool* active)
 // Draws an active/non-active radio button 
 bool UI_RadioButton(const char* label, bool active)
 {
-    return nk_option_label(&ctx, label, active ? 1 : 0);
+    UI_ItemBegin();
+    bool clicked = igRadioButton_Bool(label, active);
+    UI_ItemEnd();
+    return clicked;
 }
 
 
 
 
 
-// Draws a property window
+// Builds a drag format that shows the property name inside the field, escaping '%' in the name
+static void UI_BuildPropertyFormat(char* format, size_t format_size, const char* name, const char* value_format)
+{
+    size_t length = 0;
+
+    for (const char* c = name ? name : ""; *c && length + 2 < format_size; c++)
+    {
+        if (*c == '%')
+            format[length++] = '%';
+
+        format[length++] = *c;
+    }
+
+    snprintf(format + length, format_size - length, ": %s", value_format);
+}
+
+
+
+
+
+// Draws an int property that can be dragged or typed into. ImGui drags have no increment buttons, so step is unused.
 void UI_PropertyInt(const char* name, int min, int* val, int max, int step, float inc_per_pixel)
 {
-    nk_property_int(&ctx, name, min, val, max, step, inc_per_pixel);
+    (void)step;
+
+    char format[256];
+    UI_BuildPropertyFormat(format, sizeof(format), name, "%d");
+
+    UI_ItemBegin();
+    igPushID_Ptr(val);
+    igDragInt("##property", val, inc_per_pixel, min, max, format, ImGuiSliderFlags_AlwaysClamp);
+    igPopID();
+    UI_ItemEnd();
 }
 
 
 
 
 
-// Draws a float property with drag, buttons, and direct text input
+// Draws a float property that can be dragged or typed into. ImGui drags have no increment buttons, so step is unused.
 void UI_PropertyFloat(const char* name, float min, float* val, float max, float step, float inc_per_pixel)
 {
-    nk_property_float(&ctx, name, min, val, max, step, inc_per_pixel);
+    (void)step;
+
+    char format[256];
+    UI_BuildPropertyFormat(format, sizeof(format), name, "%.3f");
+
+    UI_ItemBegin();
+    igPushID_Ptr(val);
+    igDragFloat("##property", val, inc_per_pixel, min, max, format, ImGuiSliderFlags_AlwaysClamp);
+    igPopID();
+    UI_ItemEnd();
 }
 
 
@@ -555,15 +1124,22 @@ void UI_PropertyFloat(const char* name, float min, float* val, float max, float 
 // Draws a color picker with the output pointer
 bool UI_ColorPicker(Color* color)
 {
-    struct nk_colorf col = { color->r, color->g, color->b, color->a };
-    bool changed = nk_color_pick(&ctx, &col, NK_RGBA);
+    float rgba[4] = { color->r, color->g, color->b, color->a };
+
+    UI_ItemBegin();
+    igPushID_Ptr(color);
+    bool changed = igColorPicker4("##color", rgba, ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview, NULL);
+    igPopID();
+    UI_ItemEnd();
+
     if (changed)
     {
-        color->r = col.r;
-        color->g = col.g;
-        color->b = col.b;
-        color->a = col.a;
+        color->r = rgba[0];
+        color->g = rgba[1];
+        color->b = rgba[2];
+        color->a = rgba[3];
     }
+
     return changed;
 }
 
@@ -571,30 +1147,57 @@ bool UI_ColorPicker(Color* color)
 
 
 
-// Draws a combo box with chosen fields
+// Draws a combo box. ImGui sizes the popup to the combo's width, so only the height is used.
 bool UI_Combo(const char** items, int count, int* selected, int item_height, float width, float height)
 {
-    return nk_combobox(&ctx, items, count, selected, item_height, nk_vec2(width, height));
+    (void)width;
+    int max_visible_items = (item_height > 0 && height > 0.0f) ? (int)(height / (float)item_height) : -1;
+    if (max_visible_items < 1)
+        max_visible_items = -1;
+
+    UI_ItemBegin();
+    igPushID_Ptr(selected);
+    bool changed = igCombo_Str_arr("##combo", selected, (const char* const*)items, count, max_visible_items);
+
+    igPopID();
+    UI_ItemEnd();
+
+    return changed;
 }
 
 
 
 
 
-// Draws a text box for input
+// Draws a text box for input, max_len is the buffer size including the terminator.
 void UI_TextBox(char* buffer, int max_len)
 {
-    nk_edit_string_zero_terminated(&ctx, NK_EDIT_FIELD, buffer, max_len, nk_filter_default);
+    if (!buffer || max_len <= 0)
+        return;
+
+    UI_ItemBegin();
+    igPushID_Ptr(buffer);
+    igInputText("##text", buffer, (size_t)max_len, ImGuiInputTextFlags_None, NULL, NULL);
+    igPopID();
+    UI_ItemEnd();
 }
 
 
 
 
 
-// Draws a multiline text input area
+// Draws a multiline text input area. max_len is the buffer size including the terminator.
 void UI_TextArea(char* buffer, int max_len)
 {
-    nk_edit_string_zero_terminated(&ctx, NK_EDIT_BOX, buffer, max_len, nk_filter_default);
+    if (!buffer || max_len <= 0)
+        return;
+
+    ImVec2_c size = UI_ItemBegin();
+
+    igPushID_Ptr(buffer);
+    igInputTextMultiline("##text", buffer, (size_t)max_len, size, ImGuiInputTextFlags_None, NULL, NULL);
+    igPopID();
+    UI_ItemEnd();
 }
 
 
@@ -604,7 +1207,32 @@ void UI_TextArea(char* buffer, int max_len)
 // Starts a scrollable group panel in the next layout cell
 bool UI_BeginGroup(const char* id, const char* title, int flags)
 {
-    return nk_group_begin_titled(&ctx, id, title, (nk_flags)flags);
+    ImVec2_c size = UI_ItemBegin();
+    ImGuiChildFlags child_flags = (flags & UI_WINDOW_BORDERED) ? ImGuiChildFlags_Borders : ImGuiChildFlags_None;
+    ImGuiWindowFlags window_flags = (flags & UI_WINDOW_NO_SCROLLBAR) ? ImGuiWindowFlags_NoScrollbar : ImGuiWindowFlags_None;
+
+    if (!igBeginChild_Str(id, size, child_flags, window_flags))
+    {
+        // ImGui requires EndChild even for a clipped child, but UI_EndGroup is only called on success
+        igEndChild();
+        UI_ItemEnd();
+        return false;
+    }
+
+    // Widgets inside the group would otherwise consume a tooltip meant for the group itself
+    if (has_pending_tooltip)
+    {
+        if (igIsWindowHovered(ImGuiHoveredFlags_ChildWindows))
+            igSetTooltip("%s", pending_tooltip);
+
+        has_pending_tooltip = false;
+    }
+
+    if ((flags & UI_WINDOW_TITLE) && title && title[0] != '\0')
+        igSeparatorText(title);
+
+    UI_PushLayout();
+    return true;
 }
 
 
@@ -614,28 +1242,69 @@ bool UI_BeginGroup(const char* id, const char* title, int flags)
 // Ends the current group. Only call this when UI_BeginGroup returned true.
 void UI_EndGroup(void)
 {
-    nk_group_end(&ctx);
+    UI_PopLayout();
+    igEndChild();
+    UI_ItemEnd();
 }
 
 
 
 
 
-// Draws a horizontal separator using the provided color
+// Draws a horizontal separator using the provided color. ImGui separators cannot be rounded.
 void UI_Separator(Color color, bool rounded)
 {
-    nk_rule_horizontal(&ctx, nk_rgba_f(color.r, color.g, color.b, color.a), rounded ? 1 : 0);
+    (void)rounded;
+
+    UI_ItemBegin();
+    igPushStyleColor_Vec4(ImGuiCol_Separator, (ImVec4_c){ color.r, color.g, color.b, color.a });
+    igSeparator();
+    igPopStyleColor(1);
+    UI_ItemEnd();
 }
 
 
 
 
 
-// Shows a tooltip when the next submitted widget is hovered over
+// Shows a tooltip when the next submitted widget is hovered over. The text is copied since callers may pass temporaries.
 void UI_Tooltip(const char* text)
 {
-    if (text && nk_widget_is_hovered(&ctx))
-        nk_tooltip(&ctx, text);
+    if (!text)
+        return;
+
+    snprintf(pending_tooltip, sizeof(pending_tooltip), "%s", text);
+    has_pending_tooltip = true;
+}
+
+
+
+
+
+// Writes one element color into every ImGui style color it drives
+static void UI_ApplyElementColor(ImGuiStyle* style, int element, ImVec4_c color)
+{
+    for (int i = 0; i < UI_MAX_COLOR_TARGETS && element_color_targets[element][i] >= 0; i++)
+        style->Colors[element_color_targets[element][i]] = color;
+}
+
+
+
+static ImVec4_c UI_ColorFromBytes(const uint8_t rgba[4])
+{
+    return (ImVec4_c){ rgba[0] / 255.0f, rgba[1] / 255.0f, rgba[2] / 255.0f, rgba[3] / 255.0f };
+}
+
+
+
+// Applies a full element color table on top of the current style
+static void UI_ApplyThemeTable(ImGuiStyle* style, const uint8_t table[UI_COLOR_COUNT][4])
+{
+    for (int i = 0; i < UI_COLOR_COUNT; i++)
+        UI_ApplyElementColor(style, i, UI_ColorFromBytes(table[i]));
+
+    // Several elements share FrameBg, and the edit color is the one every framed widget should end up with
+    UI_ApplyElementColor(style, UI_COLOR_EDIT, UI_ColorFromBytes(table[UI_COLOR_EDIT]));
 }
 
 
@@ -645,125 +1314,32 @@ void UI_Tooltip(const char* text)
 // Sets the theme of the UI globally
 void UI_SetTheme(int theme_id)
 {
+    if (!ui_context)
+        return;
+
+    ImGuiStyle* style = igGetStyle();
+
     if (theme_id == 1)
     {
         // Light
-        current_theme_table[NK_COLOR_TEXT] = nk_rgba(70, 70, 70, 255);
-        current_theme_table[NK_COLOR_WINDOW] = nk_rgba(175, 175, 175, 255);
-        current_theme_table[NK_COLOR_HEADER] = nk_rgba(175, 175, 175, 255);
-        current_theme_table[NK_COLOR_BORDER] = nk_rgba(0, 0, 0, 255);
-        current_theme_table[NK_COLOR_BUTTON] = nk_rgba(185, 185, 185, 255);
-        current_theme_table[NK_COLOR_BUTTON_HOVER] = nk_rgba(215, 215, 215, 255);
-        current_theme_table[NK_COLOR_BUTTON_ACTIVE] = nk_rgba(235, 235, 235, 255);
-        current_theme_table[NK_COLOR_TOGGLE] = nk_rgba(150, 150, 150, 255);
-        current_theme_table[NK_COLOR_TOGGLE_HOVER] = nk_rgba(120, 120, 120, 255);
-        current_theme_table[NK_COLOR_TOGGLE_CURSOR] = nk_rgba(175, 175, 255, 255);
-        current_theme_table[NK_COLOR_SELECT] = nk_rgba(190, 190, 190, 255);
-        current_theme_table[NK_COLOR_SELECT_ACTIVE] = nk_rgba(175, 175, 175, 255);
-        current_theme_table[NK_COLOR_SLIDER] = nk_rgba(190, 190, 190, 255);
-        current_theme_table[NK_COLOR_SLIDER_CURSOR] = nk_rgba(80, 80, 80, 255);
-        current_theme_table[NK_COLOR_SLIDER_CURSOR_HOVER] = nk_rgba(70, 70, 70, 255);
-        current_theme_table[NK_COLOR_SLIDER_CURSOR_ACTIVE] = nk_rgba(60, 60, 60, 255);
-        current_theme_table[NK_COLOR_PROPERTY] = nk_rgba(175, 175, 175, 255);
-        current_theme_table[NK_COLOR_EDIT] = nk_rgba(150, 150, 150, 255);
-        current_theme_table[NK_COLOR_EDIT_CURSOR] = nk_rgba(0, 0, 0, 255);
-        current_theme_table[NK_COLOR_COMBO] = nk_rgba(175, 175, 175, 255);
-        current_theme_table[NK_COLOR_CHART] = nk_rgba(160, 160, 160, 255);
-        current_theme_table[NK_COLOR_CHART_COLOR] = nk_rgba(45, 45, 45, 255);
-        current_theme_table[NK_COLOR_CHART_COLOR_HIGHLIGHT] = nk_rgba( 255, 0, 0, 255);
-        current_theme_table[NK_COLOR_SCROLLBAR] = nk_rgba(180, 180, 180, 255);
-        current_theme_table[NK_COLOR_SCROLLBAR_CURSOR] = nk_rgba(140, 140, 140, 255);
-        current_theme_table[NK_COLOR_SCROLLBAR_CURSOR_HOVER] = nk_rgba(150, 150, 150, 255);
-        current_theme_table[NK_COLOR_SCROLLBAR_CURSOR_ACTIVE] = nk_rgba(160, 160, 160, 255);
-        current_theme_table[NK_COLOR_TAB_HEADER] = nk_rgba(180, 180, 180, 255);
-        nk_style_from_table(&ctx, current_theme_table);
+        igStyleColorsLight(style);
     }
     else if (theme_id == 2)
     {
         // Red
-        current_theme_table[NK_COLOR_TEXT] = nk_rgba(190, 190, 190, 255);
-        current_theme_table[NK_COLOR_WINDOW] = nk_rgba(30, 33, 40, 215);
-        current_theme_table[NK_COLOR_HEADER] = nk_rgba(181, 45, 69, 220);
-        current_theme_table[NK_COLOR_BORDER] = nk_rgba(51, 55, 67, 255);
-        current_theme_table[NK_COLOR_BUTTON] = nk_rgba(181, 45, 69, 255);
-        current_theme_table[NK_COLOR_BUTTON_HOVER] = nk_rgba(190, 50, 70, 255);
-        current_theme_table[NK_COLOR_BUTTON_ACTIVE] = nk_rgba(195, 55, 75, 255);
-        current_theme_table[NK_COLOR_TOGGLE] = nk_rgba(51, 55, 67, 255);
-        current_theme_table[NK_COLOR_TOGGLE_HOVER] = nk_rgba(45, 60, 60, 255);
-        current_theme_table[NK_COLOR_TOGGLE_CURSOR] = nk_rgba(181, 45, 69, 255);
-        current_theme_table[NK_COLOR_SELECT] = nk_rgba(51, 55, 67, 255);
-        current_theme_table[NK_COLOR_SELECT_ACTIVE] = nk_rgba(181, 45, 69, 255);
-        current_theme_table[NK_COLOR_SLIDER] = nk_rgba(51, 55, 67, 255);
-        current_theme_table[NK_COLOR_SLIDER_CURSOR] = nk_rgba(181, 45, 69, 255);
-        current_theme_table[NK_COLOR_SLIDER_CURSOR_HOVER] = nk_rgba(186, 50, 74, 255);
-        current_theme_table[NK_COLOR_SLIDER_CURSOR_ACTIVE] = nk_rgba(191, 55, 79, 255);
-        current_theme_table[NK_COLOR_PROPERTY] = nk_rgba(51, 55, 67, 255);
-        current_theme_table[NK_COLOR_EDIT] = nk_rgba(51, 55, 67, 225);
-        current_theme_table[NK_COLOR_EDIT_CURSOR] = nk_rgba(190, 190, 190, 255);
-        current_theme_table[NK_COLOR_COMBO] = nk_rgba(51, 55, 67, 255);
-        current_theme_table[NK_COLOR_CHART] = nk_rgba(51, 55, 67, 255);
-        current_theme_table[NK_COLOR_CHART_COLOR] = nk_rgba(170, 40, 60, 255);
-        current_theme_table[NK_COLOR_CHART_COLOR_HIGHLIGHT] = nk_rgba( 255, 0, 0, 255);
-        current_theme_table[NK_COLOR_SCROLLBAR] = nk_rgba(30, 33, 40, 255);
-        current_theme_table[NK_COLOR_SCROLLBAR_CURSOR] = nk_rgba(64, 84, 95, 255);
-        current_theme_table[NK_COLOR_SCROLLBAR_CURSOR_HOVER] = nk_rgba(70, 90, 100, 255);
-        current_theme_table[NK_COLOR_SCROLLBAR_CURSOR_ACTIVE] = nk_rgba(75, 95, 105, 255);
-        current_theme_table[NK_COLOR_TAB_HEADER] = nk_rgba(181, 45, 69, 220);
-        nk_style_from_table(&ctx, current_theme_table);
+        igStyleColorsDark(style);
+        UI_ApplyThemeTable(style, theme_red);
     }
     else if (theme_id == 3)
     {
         // Blue
-        current_theme_table[NK_COLOR_TEXT] = nk_rgba(20, 20, 20, 255);
-        current_theme_table[NK_COLOR_WINDOW] = nk_rgba(202, 212, 214, 215);
-        current_theme_table[NK_COLOR_HEADER] = nk_rgba(137, 182, 224, 220);
-        current_theme_table[NK_COLOR_BORDER] = nk_rgba(140, 159, 173, 255);
-        current_theme_table[NK_COLOR_BUTTON] = nk_rgba(137, 182, 224, 255);
-        current_theme_table[NK_COLOR_BUTTON_HOVER] = nk_rgba(142, 187, 229, 255);
-        current_theme_table[NK_COLOR_BUTTON_ACTIVE] = nk_rgba(147, 192, 234, 255);
-        current_theme_table[NK_COLOR_TOGGLE] = nk_rgba(177, 210, 210, 255);
-        current_theme_table[NK_COLOR_TOGGLE_HOVER] = nk_rgba(170, 200, 200, 255);
-        current_theme_table[NK_COLOR_TOGGLE_CURSOR] = nk_rgba(137, 182, 224, 255);
-        current_theme_table[NK_COLOR_SELECT] = nk_rgba(177, 210, 210, 255);
-        current_theme_table[NK_COLOR_SELECT_ACTIVE] = nk_rgba(137, 182, 224, 255);
-        current_theme_table[NK_COLOR_SLIDER] = nk_rgba(177, 210, 210, 255);
-        current_theme_table[NK_COLOR_SLIDER_CURSOR] = nk_rgba(137, 182, 224, 245);
-        current_theme_table[NK_COLOR_SLIDER_CURSOR_HOVER] = nk_rgba(142, 188, 229, 255);
-        current_theme_table[NK_COLOR_SLIDER_CURSOR_ACTIVE] = nk_rgba(147, 193, 234, 255);
-        current_theme_table[NK_COLOR_PROPERTY] = nk_rgba(210, 210, 210, 255);
-        current_theme_table[NK_COLOR_EDIT] = nk_rgba(210, 210, 210, 225);
-        current_theme_table[NK_COLOR_EDIT_CURSOR] = nk_rgba(20, 20, 20, 255);
-        current_theme_table[NK_COLOR_COMBO] = nk_rgba(210, 210, 210, 255);
-        current_theme_table[NK_COLOR_CHART] = nk_rgba(210, 210, 210, 255);
-        current_theme_table[NK_COLOR_CHART_COLOR] = nk_rgba(137, 182, 224, 255);
-        current_theme_table[NK_COLOR_CHART_COLOR_HIGHLIGHT] = nk_rgba( 255, 0, 0, 255);
-        current_theme_table[NK_COLOR_SCROLLBAR] = nk_rgba(190, 200, 200, 255);
-        current_theme_table[NK_COLOR_SCROLLBAR_CURSOR] = nk_rgba(64, 84, 95, 255);
-        current_theme_table[NK_COLOR_SCROLLBAR_CURSOR_HOVER] = nk_rgba(70, 90, 100, 255);
-        current_theme_table[NK_COLOR_SCROLLBAR_CURSOR_ACTIVE] = nk_rgba(75, 95, 105, 255);
-        current_theme_table[NK_COLOR_TAB_HEADER] = nk_rgba(137, 182, 224, 220);
-        nk_style_from_table(&ctx, current_theme_table);
+        igStyleColorsLight(style);
+        UI_ApplyThemeTable(style, theme_blue);
     }
     else
     {
         // Dark (Default)
-        // Set the table to nuklear's default colors, so UI_SetStyleColor can still modify it
-        nk_style_default(&ctx);
-        const struct nk_color default_colors[NK_COLOR_COUNT] = {
-            {175,175,175,255}, {45, 45, 45, 255}, {40, 40, 40, 255},
-            {65, 65, 65, 255}, {50, 50, 50, 255}, {40, 40, 40, 255},
-            {35, 35, 35, 255}, {100,100,100,255}, {120,120,120,255},
-            {45, 45, 45, 255}, {45, 45, 45, 255}, {35, 35, 35, 255},
-            {38, 38, 38, 255}, {100,100,100,255}, {120,120,120,255},
-            {150,150,150,255}, {38, 38, 38, 255}, {38, 38, 38, 255},
-            {175,175,175,255}, {45, 45, 45, 255}, {120,120,120,255},
-            {45, 45, 45, 255}, { 255, 0, 0, 255}, {40, 40, 40, 255},
-            {100,100,100,255}, {120,120,120,255}, {150,150,150,255},
-            {40, 40, 40, 255}
-        };
-
-        for (int i = 0; i < NK_COLOR_COUNT; ++i)
-            current_theme_table[i] = default_colors[i];
+        igStyleColorsDark(style);
     }
 }
 
@@ -774,9 +1350,8 @@ void UI_SetTheme(int theme_id)
 // Sets the color style of a specific UI element
 void UI_SetElementStyleColor(int element_color_id, Color color)
 {
-    if (element_color_id >= 0 && element_color_id < NK_COLOR_COUNT)
-    {
-        current_theme_table[element_color_id] = nk_rgba_f(color.r, color.g, color.b, color.a);
-        nk_style_from_table(&ctx, current_theme_table);
-    }
+    if (!ui_context || element_color_id < 0 || element_color_id >= UI_COLOR_COUNT)
+        return;
+    
+    UI_ApplyElementColor(igGetStyle(), element_color_id, (ImVec4_c){ color.r, color.g, color.b, color.a });
 }
