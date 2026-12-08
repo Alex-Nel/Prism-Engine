@@ -79,15 +79,15 @@ bool UI_SliderInt(int min, int* val, int max, int step);
 bool UI_ProgressBar(uint32_t* value, uint32_t max, bool modifiable);
 bool UI_Checkbox(const char* label, bool* active);
 bool UI_RadioButton(const char* label, bool active);
-void UI_PropertyInt(const char* name, int min, int* val, int max, int step, float inc_per_pixel);
-void UI_PropertyFloat(const char* name, float min, float* val, float max, float step, float inc_per_pixel);
+void UI_PropertyInt(const char* name, int min, int* val, int max, float inc_per_pixel);
+void UI_PropertyFloat(const char* name, float min, float* val, float max, float inc_per_pixel);
 bool UI_ColorPicker(Color* color);
-bool UI_Combo(const char** items, int count, int* selected, int item_height, float width, float height);
+bool UI_Combo(const char** items, int count, int* selected, int max_visible_items); // max_visible_items below 1 uses the default popup height
 void UI_TextBox(char* buffer, int max_len);
 void UI_TextArea(char* buffer, int max_len);
 bool UI_BeginGroup(const char* id, const char* title, int flags);
 void UI_EndGroup(void);
-void UI_Separator(Color color, bool rounded);
+void UI_Separator(Color color);
 void UI_Tooltip(const char* text);
 
 

@@ -417,6 +417,8 @@ void Engine_Update(PrismEngine* engine)
         bool ui_handled = false;
         if (!Engine_IsMouseCaptured(engine))
             ui_handled = UI_ProcessEvent(&e);
+        else if (e.type == EVENT_MOUSE_BUTTON_RELEASED || e.type == EVENT_KEY_RELEASED)
+            UI_ProcessEvent(&e); // The UI saw the press before the capture, so it must see the release or it stays held
 
         if (!ui_handled)
             Input_ProcessEvent(&e);
