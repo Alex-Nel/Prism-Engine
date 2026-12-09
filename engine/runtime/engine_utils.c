@@ -1,4 +1,4 @@
-#include "engine_runtime.h"
+#include "engine_internal.h"
 
 
 
@@ -46,18 +46,6 @@ RenderStats Engine_GetRenderStats(PrismEngine* engine)
 
 
 
-// Records a hosted mouse capture change and lets the host apply it to its own window
-static void Engine_SetHostMouseCapture(PrismEngine* engine, bool captured)
-{
-    engine->host_mouse_captured = captured;
-    if (engine->host.set_mouse_capture)
-        engine->host.set_mouse_capture(captured, engine->host.user_data);
-}
-
-
-
-
-
 // Captures the mouse to the window
 void Engine_CaptureMouse(PrismEngine* engine)
 {
@@ -95,7 +83,7 @@ void Engine_ReleaseMouse(PrismEngine* engine)
 bool Engine_IsMouseCaptured(PrismEngine* engine)
 {
     if (engine->is_hosted)
-        return engine->host_mouse_captured;
+        return engine->host.mouse_captured;
 
     return Platform_IsMouseCaptured(engine->window);
 }
@@ -130,8 +118,8 @@ void Engine_GetOutputSize(PrismEngine* engine, uint32_t* width, uint32_t* height
 
     if (engine && engine->is_hosted)
     {
-        w = engine->viewport_width;
-        h = engine->viewport_height;
+        w = engine->host.viewport_width;
+        h = engine->host.viewport_height;
     }
     else if (engine)
     {
@@ -141,47 +129,4 @@ void Engine_GetOutputSize(PrismEngine* engine, uint32_t* width, uint32_t* height
 
     if (width) *width = w;
     if (height) *height = h;
-}
-
-
-
-
-
-// Sets the hosted viewport size. The render targets follow it on the next rendered frame
-void Engine_SetViewportSize(PrismEngine* engine, uint32_t width, uint32_t height)
-{
-    if (!engine || !engine->is_hosted || width == 0 || height == 0)
-        return;
-
-    engine->viewport_width = width;
-    engine->viewport_height = height;
-}
-
-
-
-
-
-// Returns the backend-native texture the hosted engine renders into
-uintptr_t Engine_GetOutputTexture(PrismEngine* engine)
-{
-    if (!engine || !engine->renderer)
-        return 0;
-    
-    return Render_GetRenderTargetTexture(engine->renderer, engine->output_target);
-}
-
-
-
-
-
-// Renders from the given camera instead of the scene's cameras. NULL goes back to the scene's cameras
-void Engine_SetCameraOverride(PrismEngine* engine, const EngineCameraOverride* camera)
-{
-    if (!engine)
-        return;
-
-    engine->has_camera_override = camera != NULL;
-    
-    if (camera)
-        engine->camera_override = *camera;
 }
