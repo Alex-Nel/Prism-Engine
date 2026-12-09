@@ -29,7 +29,7 @@ Prism Engine/
 │   ├── render/             # Renderer interface and backend implementation
 │   ├── runtime/            # Engine runtime for initialization, main loop, and basic utilities
 │   └── scene/              # Scene system, Components, UI overlays, serialization, and physics integration
-├── external/               # Vendored third-party headers - GLAD, CJSON, miniaudio, nuklear, stb_image, stb_truetype
+├── external/               # Vendored third-party headers and libraries
 ├── tools/                  # Developer tools built on the engine
 │   └── editor/             # Editor application
 └── CMakeLists.txt          # CMake build script
