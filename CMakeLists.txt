@@ -234,6 +234,15 @@ endif()
 
 
 
+# Host applications must link the shared library. A static engine would bring its own SDL3, Dear ImGui and GLAD into the host and clash with the host's copies.
+# On Linux, keep the engine's bundled static libraries from being exported, so the host's copies can't replace them at load time.
+# Windows DLLs and macOS two-level namespaces already isolate them.
+if(PRISM_BUILD_SHARED_LIBS AND UNIX AND NOT APPLE)
+    target_link_options(PrismEngineLib PRIVATE "LINKER:--exclude-libs,ALL")
+endif()
+
+
+
 # --- Target 2: Test Executables ---
 # Compiles each .cpp file in tests/ as its own executable
 if(PRISM_BUILD_TEST)
@@ -262,7 +271,6 @@ endif()
 
 
 # --- Target 3: Editor Application ---
-# Create an Editor target that links to the engine but defines PRISM_EDITOR
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/editor/main.cpp")
     file(GLOB_RECURSE EDITOR_SRCS
         "tools/editor/*.cpp" "tools/editor/*.c"
@@ -270,9 +278,4 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/editor/main.cpp")
     add_executable(PrismEditor ${EDITOR_SRCS})
     
     target_link_libraries(PrismEditor PRIVATE PrismEngineLib)
-    target_compile_definitions(PrismEditor PRIVATE PRISM_EDITOR)
-
-    # Compile engine with PRISM_EDITOR for these symbols to exist
-    # Implement a CMake Option later.
-    target_compile_definitions(PrismEngineLib PUBLIC PRISM_EDITOR)
 endif()
