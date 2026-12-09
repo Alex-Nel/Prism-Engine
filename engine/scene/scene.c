@@ -394,7 +394,7 @@ void Scene_Update(Scene* scene)
     Scene_UpdateBoneAttachments(scene);
 
     // Update all line renderers
-    Scene_UpdateLineRenderers(scene);
+    Scene_UpdateLineRenderers(scene, NULL);
 
     // Rebuild any text renderers whose layout changed
     Scene_UpdateTextRenderers(scene);
@@ -615,14 +615,22 @@ void Scene_UpdateAudio(Scene* scene)
 
 
 // Runs every frame to recalculate the 3D ribbon for all line renderers
-void Scene_UpdateLineRenderers(Scene* scene)
+void Scene_UpdateLineRenderers(Scene* scene, const Vector3* view_position)
 {
     // Get the camera position
-    uint32_t cam_id = scene->main_camera_id;
-    if (cam_id == ENTITY_NONE)
-        return;
-
-    Vector3 cam_pos = Matrix4GetPosition(scene->transforms[cam_id].world_matrix);
+    Vector3 cam_pos;
+    if (view_position)
+    {
+        cam_pos = *view_position;
+    }
+    else
+    {
+        uint32_t cam_id = scene->main_camera_id;
+        if (cam_id >= MAX_ENTITIES)
+            return;
+        
+        cam_pos = Matrix4GetPosition(scene->transforms[cam_id].world_matrix);
+    }
 
     // Loop through any line renderers in the scene and update the lines mesh
     for (uint32_t i = 0; i < MAX_ENTITIES; i++)

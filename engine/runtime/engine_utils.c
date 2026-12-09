@@ -169,3 +169,19 @@ uintptr_t Engine_GetOutputTexture(PrismEngine* engine)
     
     return Render_GetRenderTargetTexture(engine->renderer, engine->output_target);
 }
+
+
+
+
+
+// Renders from the given camera instead of the scene's cameras. NULL goes back to the scene's cameras
+void Engine_SetCameraOverride(PrismEngine* engine, const EngineCameraOverride* camera)
+{
+    if (!engine)
+        return;
+
+    engine->has_camera_override = camera != NULL;
+    
+    if (camera)
+        engine->camera_override = *camera;
+}

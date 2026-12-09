@@ -57,6 +57,19 @@ typedef struct EngineHostDesc
 
 
 
+// A camera that replaces the scene's cameras when rendering, without needing an entity
+typedef struct EngineCameraOverride
+{
+    Vector3 position;
+    Quaternion rotation;
+    float fov;              // Vertical field of view in degrees
+    float near_z;
+    float far_z;
+    uint32_t culling_masks; // Layer masks to draw
+} EngineCameraOverride;
+
+
+
 // Struct for an "engine"
 typedef struct PrismEngine
 {
@@ -89,6 +102,10 @@ typedef struct PrismEngine
     uint32_t viewport_width;
     uint32_t viewport_height;
     bool host_mouse_captured;
+
+    // When set, frames are rendered from camera_override instead of the scene's cameras
+    bool has_camera_override;
+    EngineCameraOverride camera_override;
 
 } PrismEngine;
 
@@ -218,6 +235,9 @@ void Engine_SetViewportSize(PrismEngine* engine, uint32_t width, uint32_t height
 
 // Returns the backend-native texture the hosted engine renders into (a GLuint for OpenGL), or 0
 uintptr_t Engine_GetOutputTexture(PrismEngine* engine);
+
+// Renders from the given camera instead of the scene's cameras. NULL goes back to the scene's cameras
+void Engine_SetCameraOverride(PrismEngine* engine, const EngineCameraOverride* camera);
 
 
 

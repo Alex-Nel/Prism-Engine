@@ -581,6 +581,73 @@ uint32_t Engine_GatherVisibleGeometry(PrismEngine* engine, Scene* scene, Vector3
 
 
 
+// Fills the frame's shadow camera fields from a camera and its transform
+static void Engine_SetShadowCamera(RenderFrame* frame, Transform* cam_transform, const CameraComponent* cam)
+{
+    frame->shadow_camera_pos = Transform_GetGlobalPosition(cam_transform);
+    frame->camera_forward = Transform_GetForwardVector(cam_transform);
+    frame->camera_right = Transform_GetRightVector(cam_transform);
+    frame->camera_up = Transform_GetUpVector(cam_transform);
+    frame->camera_near = cam->nearZ;
+    frame->camera_far = cam->farZ;
+    frame->camera_fov = cam->fov;
+}
+
+
+
+
+
+// Sizes a camera to the frame, then appends its view and visible geometry
+static void Engine_AppendView(PrismEngine* engine, Scene* scene, RenderFrame* frame, Transform* cam_transform, CameraComponent* cam_comp, uint32_t max_items)
+{
+    if (frame->view_count >= RENDER_FRAME_MAX_VIEWS)
+        return;
+
+    Vector3 global_pos = Transform_GetGlobalPosition(cam_transform);
+    if (frame->width > 0 && frame->height > 0)
+    {
+        cam_comp->viewport_x = 0;
+        cam_comp->viewport_y = 0;
+        cam_comp->viewport_width = frame->width;
+        cam_comp->viewport_height = frame->height;
+    }
+
+    RenderFrameView* view_slot = &frame->views[frame->view_count];
+    
+    view_slot->item_start = frame->item_count;
+    view_slot->field_of_view = cam_comp->fov;
+    view_slot->near_plane = cam_comp->nearZ;
+    view_slot->far_plane = cam_comp->farZ;
+
+    uint32_t viewport_w = cam_comp->viewport_width;
+    uint32_t viewport_h = cam_comp->viewport_height;
+    
+    view_slot->view.view_matrix = Matrix4Inverse(cam_transform->world_matrix);
+    view_slot->view.projection_matrix = Camera_GetProjectionMatrix(cam_comp);
+    view_slot->view.camera_pos = global_pos;
+    view_slot->view.has_env_map = (cam_comp->clear_flags & CLEAR_COLOR) ? scene->has_env_map : false;
+    view_slot->view.window_width = viewport_w;
+    view_slot->view.window_height = viewport_h;
+    view_slot->view.clear_flags = (RenderClearFlags)cam_comp->clear_flags;
+    view_slot->view.clear_color = scene->background_color;
+    view_slot->view.target = engine->output_target;
+    
+    uint32_t remaining = max_items;
+    uint32_t frame_capacity = RENDER_FRAME_MAX_ITEMS - frame->item_count;
+    
+    if (remaining > frame_capacity)
+        remaining = frame_capacity;
+    
+    uint32_t gathered = Engine_GatherVisibleGeometry(engine, scene, global_pos, cam_comp->culling_masks, frame->items + frame->item_count, remaining, frame);
+    view_slot->item_count = gathered;
+    frame->item_count += gathered;
+    frame->view_count++;
+}
+
+
+
+
+
 // Builds an immutable render snapshot from the current scene state.
 void Engine_BuildRenderFrame(PrismEngine* engine, Scene* scene, RenderFrame* frame)
 {
@@ -627,79 +694,71 @@ void Engine_BuildRenderFrame(PrismEngine* engine, Scene* scene, RenderFrame* fra
     Engine_GatherReflectionProbes(engine, scene, &lighting, frame->reflection_probes, probe_cap);
     frame->reflection_probe_count = lighting.reflection_probe_count;
 
-    Transform* main_cam_t = &scene->transforms[scene->main_camera_id];
-    CameraComponent* main_cam = &scene->cameras[scene->main_camera_id];
-    if (frame->width > 0 && frame->height > 0)
-    {
-        main_cam->viewport_x = 0;
-        main_cam->viewport_y = 0;
-        main_cam->viewport_width = frame->width;
-        main_cam->viewport_height = frame->height;
-    }
-    frame->shadow_camera_pos = Transform_GetGlobalPosition(main_cam_t);
-    frame->camera_forward = Transform_GetForwardVector(main_cam_t);
-    frame->camera_right = Transform_GetRightVector(main_cam_t);
-    frame->camera_up = Transform_GetUpVector(main_cam_t);
-    frame->camera_near = main_cam->nearZ;
-    frame->camera_far = main_cam->farZ;
-    frame->camera_fov = main_cam->fov;
     frame->camera_aspect = 1.0f;
     if (frame->height > 0)
         frame->camera_aspect = (float)frame->width / (float)frame->height;
     
-
-    // Gather and sort cameras
-    ActiveCamera active_cameras[MAX_ENTITIES];
-    uint32_t camera_count = Engine_GatherAndSortCameras(engine, scene, active_cameras);
-    if (camera_count > RENDER_FRAME_MAX_VIEWS)
-        camera_count = RENDER_FRAME_MAX_VIEWS;
 
     uint32_t max_items = cur_settings.max_draw_items;
     if (max_items == 0 || max_items > RENDER_FRAME_MAX_ITEMS_PER_VIEW)
         max_items = RENDER_FRAME_MAX_ITEMS_PER_VIEW;
 
 
-    for (uint32_t c = 0; c < camera_count; c++)
+    // The override camera is a temporary, so the scene's cameras are left untouched
+    if (engine->has_camera_override)
     {
-        uint32_t cam_id = active_cameras[c].entity_id;
-        Transform* cam_transform = &scene->transforms[cam_id];
-        CameraComponent* cam_comp = &scene->cameras[cam_id];
+        const EngineCameraOverride* camera = &engine->camera_override;
 
-        Vector3 global_pos = Transform_GetGlobalPosition(cam_transform);
-        if (frame->width > 0 && frame->height > 0)
+        CameraComponent cam_comp = {0};
+
+        cam_comp.is_active = true;
+        cam_comp.fov = camera->fov;
+        cam_comp.nearZ = camera->near_z;
+        cam_comp.farZ = camera->far_z;
+        cam_comp.culling_masks = camera->culling_masks;
+        cam_comp.clear_flags = CLEAR_COLOR | CLEAR_DEPTH;
+        
+        Transform cam_transform = {0};
+        cam_transform.world_matrix = Matrix4CreateTransform(camera->position, camera->rotation, (Vector3){1.0f, 1.0f, 1.0f});
+        
+        Engine_SetShadowCamera(frame, &cam_transform, &cam_comp);
+        Engine_AppendView(engine, scene, frame, &cam_transform, &cam_comp, max_items);
+    }
+    else
+    {
+        // Gather and sort cameras
+        ActiveCamera active_cameras[MAX_ENTITIES];
+        uint32_t camera_count = Engine_GatherAndSortCameras(engine, scene, active_cameras);
+        if (camera_count > RENDER_FRAME_MAX_VIEWS)
+            camera_count = RENDER_FRAME_MAX_VIEWS;
+
+        // Shadows follow the main camera, or the first active camera when the scene has no valid main camera
+        uint32_t shadow_cam_id = scene->main_camera_id;
+        if (shadow_cam_id < MAX_ENTITIES && (scene->component_masks[shadow_cam_id] & COMPONENT_CAMERA))
         {
-            cam_comp->viewport_x = 0;
-            cam_comp->viewport_y = 0;
-            cam_comp->viewport_width = frame->width;
-            cam_comp->viewport_height = frame->height;
+            // Keeps the main camera sized to the output even when inactive, for screen-point raycasts
+            CameraComponent* main_cam = &scene->cameras[shadow_cam_id];
+            if (frame->width > 0 && frame->height > 0)
+            {
+                main_cam->viewport_x = 0;
+                main_cam->viewport_y = 0;
+                main_cam->viewport_width = frame->width;
+                main_cam->viewport_height = frame->height;
+            }
+        }
+        else
+        {
+            shadow_cam_id = camera_count > 0 ? active_cameras[0].entity_id : ENTITY_NONE;
         }
 
-        RenderFrameView* view_slot = &frame->views[frame->view_count];
-        view_slot->item_start = frame->item_count;
-        view_slot->field_of_view = cam_comp->fov;
-        view_slot->near_plane = cam_comp->nearZ;
-        view_slot->far_plane = cam_comp->farZ;
+        if (shadow_cam_id != ENTITY_NONE)
+            Engine_SetShadowCamera(frame, &scene->transforms[shadow_cam_id], &scene->cameras[shadow_cam_id]);
 
-        uint32_t viewport_w = cam_comp->viewport_width;
-        uint32_t viewport_h = cam_comp->viewport_height;
-
-        view_slot->view.view_matrix = Matrix4Inverse(cam_transform->world_matrix);
-        view_slot->view.projection_matrix = Camera_GetProjectionMatrix(cam_comp);
-        view_slot->view.camera_pos = global_pos;
-        view_slot->view.has_env_map = (cam_comp->clear_flags & CLEAR_COLOR) ? scene->has_env_map : false;
-        view_slot->view.window_width = viewport_w;
-        view_slot->view.window_height = viewport_h;
-        view_slot->view.clear_flags = (RenderClearFlags)cam_comp->clear_flags;
-        view_slot->view.clear_color = scene->background_color;
-        view_slot->view.target = engine->output_target;
-        uint32_t remaining = max_items;
-        uint32_t frame_capacity = RENDER_FRAME_MAX_ITEMS - frame->item_count;
-        if (remaining > frame_capacity)
-            remaining = frame_capacity;
-        uint32_t gathered = Engine_GatherVisibleGeometry(engine, scene, global_pos, cam_comp->culling_masks, frame->items + frame->item_count, remaining, frame);
-        view_slot->item_count = gathered;
-        frame->item_count += gathered;
-        frame->view_count++;
+        for (uint32_t c = 0; c < camera_count; c++)
+        {
+            uint32_t cam_id = active_cameras[c].entity_id;
+            Engine_AppendView(engine, scene, frame, &scene->transforms[cam_id], &scene->cameras[cam_id], max_items);
+        }
     }
 
     // Source pointers are extraction-only deduplication keys, never render data.
