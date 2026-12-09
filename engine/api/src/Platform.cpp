@@ -36,14 +36,6 @@ namespace Prism
         return result;
     }
 
-    int Platform::GetWindowWidth() {
-        return ::Platform_GetWindowWidth(static_cast<::Window*>(GetActiveWindow()));
-    }
-
-    int Platform::GetWindowHeight() {
-        return ::Platform_GetWindowHeight(static_cast<::Window*>(GetActiveWindow()));
-    }
-
     bool Platform::IsWindowMinimized() {
         return ::Platform_IsWindowMinimized(static_cast<::Window*>(GetActiveWindow()));
     }

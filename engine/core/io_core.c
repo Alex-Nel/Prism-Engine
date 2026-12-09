@@ -6,6 +6,10 @@
 
 
 
+static char engine_asset_root[1024] = {0};
+
+
+
 // Reads all the text in a file into one string buffer
 char* IO_ReadTextFile(const char* filepath)
 {
@@ -342,4 +346,43 @@ bool IO_StrEqualsIgnoreCase(const char* a, const char* b)
     }
 
     return (*a == '\0' && *b == '\0');
+}
+
+
+
+
+
+// Sets the directory engine-internal assets are loaded from
+void IO_SetEngineAssetRoot(const char* root)
+{
+    snprintf(engine_asset_root, sizeof(engine_asset_root), "%s", root ? root : "");
+}
+
+
+
+
+
+// Prefixes a relative engine asset path with the engine asset root
+void IO_ResolveEnginePath(const char* relative_path, char* out_path, size_t out_size)
+{
+    if (!out_path || out_size == 0)
+        return;
+
+    if (!relative_path)
+    {
+        out_path[0] = '\0';
+        return;
+    }
+    
+    size_t root_len = strlen(engine_asset_root);
+    
+    if (root_len == 0 || IO_IsAbsolutePath(relative_path))
+    {
+        snprintf(out_path, out_size, "%s", relative_path);
+        return;
+    }
+    
+    char last = engine_asset_root[root_len - 1];
+    const char* separator = (last == '/' || last == '\\') ? "" : "/";
+    snprintf(out_path, out_size, "%s%s%s", engine_asset_root, separator, relative_path);
 }

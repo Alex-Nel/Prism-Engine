@@ -35,7 +35,7 @@ void Scene_FixedUpdate(Scene* scene);
 void Scene_UpdateScripts(Scene* scene);
 void Scene_FixedUpdateScripts(Scene* scene);
 void Scene_UpdateAudio(Scene* scene);
-void Scene_UpdateLineRenderers(Scene* scene);
+void Scene_UpdateLineRenderers(Scene* scene, const Vector3* view_position); // NULL view_position faces lines toward the main camera
 void Scene_UpdateTextRenderers(Scene* scene);
 void Scene_UpdateAnimators(Scene* scene);
 void Scene_UpdateSkinnedMeshBounds(Scene* scene);

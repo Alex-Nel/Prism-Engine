@@ -1,13 +1,9 @@
 #include "Platform.hpp"
 #include "AssetManager.hpp"
 #include "Engine.hpp"
+#include "EngineInstance.hpp"
+#include <cstring>
 
-
-extern "C"
-{
-    #include "runtime/engine_runtime.h"
-    #include "cstring"
-}
 
 
 namespace Prism
@@ -156,32 +152,26 @@ namespace Prism
 
 
 
-
-
-#ifdef PRISM_EDITOR
-
-    void Engine::Update(Scene& active_scene) {
-        // ::Scene* raw_scene = static_cast<::Scene*>(active_scene.GetRaw());
-        ::Engine_Update(&s_engine);
+    // Hosted engines have no window, so scripts see the viewport size instead
+    int Platform::GetWindowWidth() {
+        uint32_t width = 0;
+        ::Engine_GetOutputSize(&s_engine, &width, nullptr);
+        return static_cast<int>(width);
     }
 
-    void Engine::Render(Scene& active_scene) {
-        // ::Scene* raw_scene = static_cast<::Scene*>(active_scene.GetRaw());
-        ::Engine_Render(&s_engine);
+    int Platform::GetWindowHeight() {
+        uint32_t height = 0;
+        ::Engine_GetOutputSize(&s_engine, nullptr, &height);
+        return static_cast<int>(height);
     }
 
-    bool Engine::IsRunning() {
-        return s_engine.is_running;
-    }
 
-    void Engine::SetSimulationMode(bool is_simulating) {
-        ::Engine_SetSimulationMode(&s_engine, is_simulating);
-    }
 
-    void Engine::SetModalCallback(void (*callback)(void*), void* userdata) {
-        ::Engine_SetModalCallback(&s_engine, callback, userdata);
-    }
 
-#endif
+
+    // Shares the instance with the other API classes (Host.cpp)
+    ::PrismEngine* Internal::GetEngine() {
+        return &s_engine;
+    }
 
 }

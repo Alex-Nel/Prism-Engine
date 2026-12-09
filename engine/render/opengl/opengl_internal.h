@@ -22,6 +22,8 @@
 #define MAX_REFLECTION_PROBES 16
 #define MAX_SHADOW_CASCADES RENDER_MAX_SHADOW_CASCADES
 
+#define MAX_RENDER_TARGETS 8
+
 #define MAX_SHADOW_CASTING_SPOTLIGHTS 8
 #define MAX_SHADOW_CASTING_POINT_LIGHTS 8
 #define MAX_SNAPSHOT_SKINNED 1024
@@ -39,6 +41,7 @@ typedef struct RenderState
     uint32_t window_height;
     uint32_t render_width;
     uint32_t render_height;
+    GLuint output_fbo;     // Framebuffer the current view resolves into. 0 is the default framebuffer
     Matrix4 view_matrix;
     Matrix4 projection_matrix;
     Vector3 camera_pos;
@@ -83,6 +86,21 @@ typedef struct RenderState
     bool has_probe_source_env_map;
     EnvironmentMapHandle probe_source_env_map;
 } RenderState;
+
+
+
+
+
+// Struct for an offscreen output target (color texture + depth renderbuffer)
+typedef struct GLRenderTarget
+{
+    GLuint fbo;
+    GLuint color;
+    GLuint depth;
+    uint32_t width;
+    uint32_t height;
+    bool active;
+} GLRenderTarget;
 
 
 
@@ -343,6 +361,7 @@ typedef struct OpenGL_Backend
     GLTexture texture_pool[MAX_RESOURCES];
     GLMaterial material_pool[MAX_RESOURCES];
     GLEnvironmentMap env_map_pool[MAX_RESOURCES];
+    GLRenderTarget render_target_pool[MAX_RENDER_TARGETS];
 
     RenderItem command_queue[MAX_COMMANDS];
     uint32_t command_count;
@@ -421,7 +440,7 @@ static inline GLuint OpenGL_TextureGL(OpenGL_Backend* internal, TextureHandle ha
 
 // --- OpenGL Lifecycle Functions ---
 
-Renderer* OpenGL_Init(void* native_window, uint32_t init_width, uint32_t init_height);
+Renderer* OpenGL_Init(void* native_window, Render_LoadProcFn load_proc, uint32_t init_width, uint32_t init_height);
 void OpenGL_Shutdown(Renderer* r);
 void OpenGL_GenerateLightSphere(OpenGL_Backend* internal);
 void OpenGL_InitPipelines(OpenGL_Backend* internal);
@@ -464,6 +483,12 @@ void OpenGL_DestroyMaterial(Renderer* r, MaterialHandle handle);
 uint8_t* OpenGL_RotatePixels90CW(const uint8_t* src, int w, int h, int c);
 uint8_t* OpenGL_RotatePixels90CCW(const uint8_t* src, int w, int h, int c);
 
+RenderTargetHandle OpenGL_CreateRenderTarget(Renderer* r, uint32_t width, uint32_t height);
+void OpenGL_ResizeRenderTarget(Renderer* r, RenderTargetHandle target, uint32_t width, uint32_t height);
+void OpenGL_DestroyRenderTarget(Renderer* r, RenderTargetHandle target);
+uintptr_t OpenGL_GetRenderTargetTexture(Renderer* r, RenderTargetHandle target);
+GLuint OpenGL_GetRenderTargetFBO(OpenGL_Backend* internal, RenderTargetHandle target);
+
 
 
 
@@ -481,7 +506,7 @@ void OpenGL_ExecuteShadowPass(OpenGL_Backend* internal);
 
 // --- OpenGL Render Pipeline Functions ---
 
-void OpenGL_BindDefaultFramebuffer();
+void OpenGL_BindOutputFramebuffer(OpenGL_Backend* internal);
 void OpenGL_UploadCommonUniforms(OpenGL_Backend* internal, GLuint program, const RenderState* state);
 void OpenGL_UploadLightUniforms(OpenGL_Backend* internal, GLuint program, const RenderState* state);
 void OpenGL_UploadDirectionalLightUniforms(OpenGL_Backend* internal, GLuint program, const RenderState* state);

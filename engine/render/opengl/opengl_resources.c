@@ -1003,9 +1003,16 @@ ShaderHandle OpenGL_CompileInternalShader(OpenGL_Backend* internal, const char* 
 // Helper to read files and compile an internal shader
 ShaderHandle OpenGL_CompileInternalShaderFromFile(OpenGL_Backend* internal, const char* name, const char* vert_path, const char* geom_path, const char* frag_path)
 {
-    char* vert_src = IO_ReadTextFile(vert_path);
-    char* frag_src = IO_ReadTextFile(frag_path);
-    char* geom_src = geom_path ? IO_ReadTextFile(geom_path) : NULL;
+    char resolved_vert[1024];
+    char resolved_frag[1024];
+    char resolved_geom[1024];
+    IO_ResolveEnginePath(vert_path, resolved_vert, sizeof(resolved_vert));
+    IO_ResolveEnginePath(frag_path, resolved_frag, sizeof(resolved_frag));
+    IO_ResolveEnginePath(geom_path, resolved_geom, sizeof(resolved_geom));
+
+    char* vert_src = IO_ReadTextFile(resolved_vert);
+    char* frag_src = IO_ReadTextFile(resolved_frag);
+    char* geom_src = geom_path ? IO_ReadTextFile(resolved_geom) : NULL;
 
     if (!vert_src || !frag_src || (geom_path && !geom_src))
     {
@@ -1680,4 +1687,197 @@ uint8_t* OpenGL_RotatePixels90CCW(const uint8_t* src, int w, int h, int c)
     }
 
     return dest;
+}
+
+
+
+
+
+
+
+
+
+
+// Returns an active render target from a handle, or NULL
+static GLRenderTarget* OpenGL_GetRenderTarget(OpenGL_Backend* internal, RenderTargetHandle target)
+{
+    if (!internal || target.id == 0 || target.id >= MAX_RENDER_TARGETS)
+        return NULL;
+
+    GLRenderTarget* rt = &internal->render_target_pool[target.id];
+    return rt->active ? rt : NULL;
+}
+
+
+
+
+
+
+
+
+
+
+// (Re)allocates a render target's attachments. The GL names stay the same so external texture references remain valid
+static void OpenGL_AllocateRenderTargetStorage(OpenGL_Backend* internal, GLRenderTarget* rt, uint32_t width, uint32_t height)
+{
+    if (width == 0) width = 1;
+    if (height == 0) height = 1;
+
+    rt->width = width;
+    rt->height = height;
+    
+    glBindTexture(GL_TEXTURE_2D, rt->color);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    
+    // Depth must match the G-buffer format so the opaque depth blit is valid
+    glBindRenderbuffer(GL_RENDERBUFFER, rt->depth);
+    glRenderbufferStorage(GL_RENDERBUFFER, internal->ssao.gDepthFormat, width, height);
+    glBindFramebuffer(GL_FRAMEBUFFER, rt->fbo);
+    
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        Log_Error("ERROR: Render target framebuffer is incomplete.");
+    
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+
+
+
+
+
+
+
+
+
+// Creates an offscreen color + depth target that views can render into
+RenderTargetHandle OpenGL_CreateRenderTarget(Renderer* r, uint32_t width, uint32_t height)
+{
+    OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
+
+    uint32_t id = 0;
+    for (uint32_t i = 1; i < MAX_RENDER_TARGETS; i++)
+    {
+        if (!internal->render_target_pool[i].active)
+        {
+            id = i;
+            break;
+        }
+    }
+
+    if (id == 0)
+    {
+        Log_Error("ERROR: Render target pool is full.");
+        return (RenderTargetHandle){0};
+    }
+
+    GLRenderTarget* rt = &internal->render_target_pool[id];
+    memset(rt, 0, sizeof(GLRenderTarget));
+
+    glGenFramebuffers(1, &rt->fbo);
+    glGenTextures(1, &rt->color);
+    glGenRenderbuffers(1, &rt->depth);
+
+    glBindTexture(GL_TEXTURE_2D, rt->color);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    // A renderbuffer must be bound once before it can be attached
+    glBindRenderbuffer(GL_RENDERBUFFER, rt->depth);
+    
+    glBindFramebuffer(GL_FRAMEBUFFER, rt->fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, rt->color, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, internal->ssao.gDepthAttachment, GL_RENDERBUFFER, rt->depth);
+    glDrawBuffer(GL_COLOR_ATTACHMENT0);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+
+    rt->active = true;
+    OpenGL_AllocateRenderTargetStorage(internal, rt, width, height);
+    
+    return (RenderTargetHandle){id};
+}
+
+
+
+
+
+
+
+
+
+
+// Resizes a render target's attachments. Does nothing if the size is unchanged
+void OpenGL_ResizeRenderTarget(Renderer* r, RenderTargetHandle target, uint32_t width, uint32_t height)
+{
+    OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
+    GLRenderTarget* rt = OpenGL_GetRenderTarget(internal, target);
+
+    if (!rt || width == 0 || height == 0 || (rt->width == width && rt->height == height))
+        return;
+    
+    OpenGL_AllocateRenderTargetStorage(internal, rt, width, height);
+}
+
+
+
+
+
+
+
+
+
+
+// Removes a render target from the GPU
+void OpenGL_DestroyRenderTarget(Renderer* r, RenderTargetHandle target)
+{
+    OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
+    GLRenderTarget* rt = OpenGL_GetRenderTarget(internal, target);
+
+    if (!rt)
+        return;
+    
+    // Later output binds must never use a deleted framebuffer
+    if (internal->state.output_fbo == rt->fbo)
+        internal->state.output_fbo = 0;
+    
+    glDeleteFramebuffers(1, &rt->fbo);
+    glDeleteTextures(1, &rt->color);
+    glDeleteRenderbuffers(1, &rt->depth);
+    memset(rt, 0, sizeof(GLRenderTarget));
+}
+
+
+
+
+
+
+
+
+
+
+// Returns the GL texture name of a render target's color attachment, or 0
+uintptr_t OpenGL_GetRenderTargetTexture(Renderer* r, RenderTargetHandle target)
+{
+    if (!r || !r->backend_internal_data)
+        return 0;
+
+    GLRenderTarget* rt = OpenGL_GetRenderTarget((OpenGL_Backend*)r->backend_internal_data, target);
+    return rt ? (uintptr_t)rt->color : 0;
+}
+
+
+
+
+
+
+
+
+
+
+// Returns the framebuffer of a render target. Invalid handles resolve to the default framebuffer
+GLuint OpenGL_GetRenderTargetFBO(OpenGL_Backend* internal, RenderTargetHandle target)
+{
+    GLRenderTarget* rt = OpenGL_GetRenderTarget(internal, target);
+    return rt ? rt->fbo : 0;
 }

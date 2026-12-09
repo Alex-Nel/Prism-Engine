@@ -390,6 +390,15 @@ enum
 
 
 
+typedef struct RenderTargetHandle
+{ 
+    uint32_t id;
+} RenderTargetHandle;
+
+
+
+
+
 // One drawable submitted to the renderer for the current view
 typedef struct RenderItem
 {
@@ -420,7 +429,9 @@ typedef struct RenderView
     RenderClearFlags clear_flags;
     Color clear_color;
 
-    bool has_env_map;    // Whether this view draws the environment (skybox / IBL). Overlay cameras often turn this off.
+    bool has_env_map;              // Whether this view draws the environment (skybox / IBL). Overlay cameras often turn this off.
+
+    RenderTargetHandle target;     // Output target. 0 is the default framebuffer
 } RenderView;
 
 

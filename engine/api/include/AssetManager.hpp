@@ -126,5 +126,6 @@ namespace Prism
     private:
         static void SetGlobalInstance(void* am_instance);
         friend class Engine;
+        friend class Host;
     };
 }
