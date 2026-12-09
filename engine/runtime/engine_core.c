@@ -90,7 +90,7 @@ bool Engine_Init(PrismEngine* engine, const char* window_title, uint32_t window_
         native_window = Platform_GetNativeWindow(engine->window);
     
     // Render Init
-    Renderer* renderer = Render_Init(api, native_window, window_width, window_height);
+    Renderer* renderer = Render_Init(api, native_window, NULL, window_width, window_height);
     if (!renderer)
     {
         Platform_Shutdown(engine->window);

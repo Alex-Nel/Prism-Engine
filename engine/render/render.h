@@ -69,6 +69,11 @@ typedef struct Renderer
     EnvironmentMapHandle (*CreateEnvironmentMap)(Renderer* r, const RenderEnvironmentMapDesc* desc);
     void                 (*DestroyEnvironmentMap)(Renderer* r, EnvironmentMapHandle handle);
 
+    RenderTargetHandle (*CreateRenderTarget)(Renderer* r, uint32_t width, uint32_t height);
+    void               (*ResizeRenderTarget)(Renderer* r, RenderTargetHandle target, uint32_t width, uint32_t height);
+    void               (*DestroyRenderTarget)(Renderer* r, RenderTargetHandle target);
+    uintptr_t          (*GetRenderTargetTexture)(Renderer* r, RenderTargetHandle target);
+
 
 
     // --- Command Submission ---
@@ -112,8 +117,8 @@ typedef struct Renderer
 // Function pointer for loading graphics API procedures
 typedef void* (*Render_LoadProcFn)(const char* name);
 
-// Initializes a renderer bound to a native window handle
-Renderer* Render_Init(GraphicsAPI api, void* native_window, uint32_t init_width, uint32_t init_height);
+// Initializes a renderer bound to a native window handle, or to the caller's current context when native_window is NULL and load_proc is provided
+Renderer* Render_Init(GraphicsAPI api, void* native_window, Render_LoadProcFn load_proc, uint32_t init_width, uint32_t init_height);
 
 // Installs optional runtime-owned command forwarding without coupling the renderer to threading
 void Render_SetCommandDispatch(Renderer* r, RenderCommandDispatchFunction dispatch, RenderDirectAccessFunction direct_access_check, void* user_data);
@@ -405,6 +410,38 @@ static inline void Render_DestroyEnvironmentMap(Renderer* r, EnvironmentMapHandl
         return;
     if (r && r->DestroyEnvironmentMap)
         r->DestroyEnvironmentMap(r, handle);
+}
+
+
+
+
+
+// Creates an offscreen color + depth target that views can render into. Returns a handle
+static inline RenderTargetHandle Render_CreateRenderTarget(Renderer* r, uint32_t width, uint32_t height)
+{
+    if (r && Render_HasDirectAccess(r) && r->CreateRenderTarget)
+        return r->CreateRenderTarget(r, width, height);
+    RenderTargetHandle invalid = {0};
+    return invalid;
+}
+// Resizes a render target's attachments. The color texture keeps its native handle
+static inline void Render_ResizeRenderTarget(Renderer* r, RenderTargetHandle target, uint32_t width, uint32_t height)
+{
+    if (r && Render_HasDirectAccess(r) && r->ResizeRenderTarget)
+        r->ResizeRenderTarget(r, target, width, height);
+}
+// Removes a render target from the GPU
+static inline void Render_DestroyRenderTarget(Renderer* r, RenderTargetHandle target)
+{
+    if (r && Render_HasDirectAccess(r) && r->DestroyRenderTarget)
+        r->DestroyRenderTarget(r, target);
+}
+// Returns the backend-native color texture of a render target (a GLuint for OpenGL), or 0
+static inline uintptr_t Render_GetRenderTargetTexture(Renderer* r, RenderTargetHandle target)
+{
+    if (r && r->GetRenderTargetTexture)
+        return r->GetRenderTargetTexture(r, target);
+    return 0;
 }
 
 
