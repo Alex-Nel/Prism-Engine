@@ -77,6 +77,7 @@ bool Engine_Init(PrismEngine* engine, const char* window_title, uint32_t window_
     engine->viewport_width = 0;
     engine->viewport_height = 0;
     engine->host_mouse_captured = false;
+    engine->has_camera_override = false;
 
 
     if (api != GRAPHICS_API_NONE)
@@ -141,6 +142,7 @@ bool Engine_InitHosted(PrismEngine* engine, const EngineHostDesc* desc)
     engine->viewport_width = desc->width;
     engine->viewport_height = desc->height;
     engine->host_mouse_captured = false;
+    engine->has_camera_override = false;
 
     IO_SetEngineAssetRoot(desc->engine_assets_root);
     
@@ -399,7 +401,7 @@ static void Engine_AdvanceSceneState(PrismEngine* engine, bool update_text_input
         Scene_UpdateTransforms(engine->active_scene);
         Scene_UpdateBoneAttachments(engine->active_scene);
         Scene_UpdateSkinnedMeshBounds(engine->active_scene);
-        Scene_UpdateLineRenderers(engine->active_scene);
+        Scene_UpdateLineRenderers(engine->active_scene, engine->has_camera_override ? &engine->camera_override.position : NULL);
         Scene_UpdateTextRenderers(engine->active_scene);
     }
 
