@@ -590,8 +590,7 @@ void Engine_BuildRenderFrame(PrismEngine* engine, Scene* scene, RenderFrame* fra
     RenderFrame_Reset(frame);
     frame->frame_id = ++engine->render_worker.frame_counter;
 
-    frame->width = Platform_GetWindowWidth(engine->window);
-    frame->height = Platform_GetWindowHeight(engine->window);
+    Engine_GetOutputSize(engine, &frame->width, &frame->height);
 
     // Make an empty render packet to send to the renderer
     RendererSettings cur_settings = Render_GetSettings(engine->renderer);
@@ -692,6 +691,7 @@ void Engine_BuildRenderFrame(PrismEngine* engine, Scene* scene, RenderFrame* fra
         view_slot->view.window_height = viewport_h;
         view_slot->view.clear_flags = (RenderClearFlags)cam_comp->clear_flags;
         view_slot->view.clear_color = scene->background_color;
+        view_slot->view.target = engine->output_target;
         uint32_t remaining = max_items;
         uint32_t frame_capacity = RENDER_FRAME_MAX_ITEMS - frame->item_count;
         if (remaining > frame_capacity)
@@ -756,5 +756,12 @@ void Engine_RenderScene(PrismEngine* engine)
     if (!UI_BuildDrawList(&write_frame->immediate_ui))
         Log_Warning("Failed to snapshot immediate UI draw data");
 
-    RenderFrameQueue_CommitWrite(&engine->render_worker.frame_queue, scene);
+    bool committed = RenderFrameQueue_CommitWrite(&engine->render_worker.frame_queue, scene);
+    
+    // Hosted engines have no render worker, so the frame is drawn now on the host's context
+    if (committed && engine->is_hosted)
+    {
+        EngineRenderThread_RenderInline(engine);
+        EngineRenderThread_PumpCompletions(engine);
+    }
 }

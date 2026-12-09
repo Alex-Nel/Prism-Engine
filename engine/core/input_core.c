@@ -67,6 +67,11 @@ void Input_ProcessEvent(const Event* event)
         case EVENT_MOUSEWHEEL_SCROLLED:
             mouse_scroll_delta += event->mouse_scroll.delta_y;
             break;
+
+        case EVENT_WINDOW_FOCUS_LOST:
+            memset(current_keys, 0, sizeof(current_keys));
+            memset(current_mouse_buttons, 0, sizeof(current_mouse_buttons));
+            break;
             
         default:
             break; // Not an input event

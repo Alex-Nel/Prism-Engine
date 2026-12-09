@@ -5,6 +5,9 @@
 // Forward declare OnModalEvent function
 static void Engine_OnModalEvent(Window* window, void* userdata);
 
+// Forward declare the systems shared by windowed and hosted initialization
+static bool Engine_InitSystems(PrismEngine* engine, bool init_ui, bool start_render_thread);
+
 
 
 
@@ -69,6 +72,11 @@ bool Engine_Init(PrismEngine* engine, const char* window_title, uint32_t window_
     engine->render_worker.is_ready = false;
     engine->modal.is_active = false;
     engine->modal.update_performed = false;
+    engine->is_hosted = false;
+    engine->output_target = (RenderTargetHandle){0};
+    engine->viewport_width = 0;
+    engine->viewport_height = 0;
+    engine->host_mouse_captured = false;
 
 
     if (api != GRAPHICS_API_NONE)
@@ -99,6 +107,75 @@ bool Engine_Init(PrismEngine* engine, const char* window_title, uint32_t window_
     }
     engine->renderer = renderer;
 
+    return Engine_InitSystems(engine, true, true);
+}
+
+
+
+
+
+// Initializes the engine inside a host application that owns the window, events, and graphics context
+bool Engine_InitHosted(PrismEngine* engine, const EngineHostDesc* desc)
+{
+    if (!engine || !desc || desc->width == 0 || desc->height == 0)
+        return false;
+
+    if (desc->api != GRAPHICS_API_OPENGL || !desc->load_proc)
+    {
+        Log_Error("Hosted mode requires OpenGL and a host GL loader.");
+        return false;
+    }
+    
+    engine->target_fps = desc->target_fps;
+    engine->window = NULL;
+    engine->renderer = NULL;
+    engine->active_scene = NULL;
+    engine->asset_manager = NULL;
+    engine->render_worker.is_ready = false;
+    engine->modal.is_active = false;
+    engine->modal.update_performed = false;
+    engine->is_hosted = true;
+    engine->host = *desc;
+    engine->host.engine_assets_root = NULL;
+    engine->output_target = (RenderTargetHandle){0};
+    engine->viewport_width = desc->width;
+    engine->viewport_height = desc->height;
+    engine->host_mouse_captured = false;
+
+    IO_SetEngineAssetRoot(desc->engine_assets_root);
+    
+    // The host's context must be current. The renderer loads from it and never owns a surface
+    engine->renderer = Render_Init(desc->api, NULL, desc->load_proc, desc->width, desc->height);
+    if (!engine->renderer)
+    {
+        Log_Error("Renderer failed to initialize.\n");
+        return false;
+    }
+    
+    // Rendering stays on the host's thread, so no render worker is started
+    if (!Engine_InitSystems(engine, desc->use_internal_ui, false))
+        return false;
+    
+    engine->output_target = Render_CreateRenderTarget(engine->renderer, desc->width, desc->height);
+    if (engine->output_target.id == 0)
+    {
+        Log_Error("Failed to create the hosted render target.");
+        Engine_Shutdown(engine);
+        return false;
+    }
+    
+    return true;
+}
+
+
+
+
+
+// Initializes every system that runs after the renderer exists. Cleans up everything on failure
+static bool Engine_InitSystems(PrismEngine* engine, bool init_ui, bool start_render_thread)
+{
+    Renderer* renderer = engine->renderer;
+
     // Initialize renderer settings from the backend defaults
     RendererSettings default_settings = Render_GetSettings(engine->renderer);
     default_settings.enable_ssao = false;
@@ -106,7 +183,7 @@ bool Engine_Init(PrismEngine* engine, const char* window_title, uint32_t window_
     Render_SetSettings(engine->renderer, &default_settings);
 
     // Initialize UI before the graphics context moves to the render thread
-    if (!Engine_InitializeUI(engine->renderer))
+    if (init_ui && !Engine_InitializeUI(engine->renderer))
     {
         UI_Shutdown();
         Render_Shutdown(engine->renderer);
@@ -151,7 +228,7 @@ bool Engine_Init(PrismEngine* engine, const char* window_title, uint32_t window_
     engine->render_worker.has_failed = false;
 
     // Start the frame handoff only after all main-thread renderer setup is complete
-    if (!RenderFrameQueue_Init(&engine->render_worker.frame_queue) || !EngineRenderThread_Start(engine))
+    if (!RenderFrameQueue_Init(&engine->render_worker.frame_queue) || (start_render_thread && !EngineRenderThread_Start(engine)))
     {
         Log_Error("Render thread failed to initialize.");
         EngineRenderThread_Stop(engine);
@@ -232,8 +309,9 @@ void Engine_SetSimulationMode(PrismEngine* engine, bool is_simulating)
 // Forwards the UI in time
 static void Engine_TickRetainedUI(PrismEngine* engine)
 {
-    uint32_t w = Platform_GetWindowWidth(engine->window);
-    uint32_t h = Platform_GetWindowHeight(engine->window);
+    uint32_t w = 0;
+    uint32_t h = 0;
+    Engine_GetOutputSize(engine, &w, &h);
     float mouse_x = 0.0f;
     float mouse_y = 0.0f;
     Input_GetMousePosition(&mouse_x, &mouse_y);
@@ -397,6 +475,45 @@ void Engine_SetModalCallback(PrismEngine* engine, EngineModalCallback callback, 
 
 
 
+// Routes one event to the UI, input, and window state
+void Engine_ProcessEvent(PrismEngine* engine, Event* e)
+{
+    if (!engine || !e)
+        return;
+
+    bool ui_handled = false;
+    
+    if (!Engine_IsMouseCaptured(engine))
+        ui_handled = UI_ProcessEvent(e);
+    else if (e->type == EVENT_MOUSE_BUTTON_RELEASED || e->type == EVENT_KEY_RELEASED)
+        UI_ProcessEvent(e); // The UI saw the press before the capture, so it must see the release or it stays held
+    
+    if (!ui_handled)
+        Input_ProcessEvent(e);
+    
+    if (e->type == EVENT_WINDOW_CLOSE)
+    {
+        engine->is_running = false;
+    }
+    else if (e->type == EVENT_WINDOW_RESIZE)
+    {
+        Platform_SetWindowSize(engine->window, e->window_resize.width, e->window_resize.height);
+        Engine_NotifyFramebufferResize(engine, e->window_resize.width, e->window_resize.height);
+    }
+    else if (e->type == EVENT_WINDOW_MINIMIZED)
+    {
+        Platform_SetWindowMinimized(engine->window, true);
+    }
+    else if (e->type == EVENT_WINDOW_RESTORED)
+    {
+        Platform_SetWindowMinimized(engine->window, false);
+    }
+}
+
+
+
+
+
 // Updates the engines state
 void Engine_Update(PrismEngine* engine)
 {
@@ -406,44 +523,26 @@ void Engine_Update(PrismEngine* engine)
     Time_Tick();
     engine->accumulator += Time_DeltaTime();
 
-    Event e;
-    uint32_t engine_window_id = Platform_GetWindowID(engine->window);
-
-    while (Platform_PollEvents(&e))
+    // A hosted engine shares the process event queue with its host, which pushes events through Engine_ProcessEvent instead
+    if (!engine->is_hosted)
     {
-        if (e.window_id != 0 && e.window_id != engine_window_id)
-            continue;
-        
-        bool ui_handled = false;
-        if (!Engine_IsMouseCaptured(engine))
-            ui_handled = UI_ProcessEvent(&e);
-        else if (e.type == EVENT_MOUSE_BUTTON_RELEASED || e.type == EVENT_KEY_RELEASED)
-            UI_ProcessEvent(&e); // The UI saw the press before the capture, so it must see the release or it stays held
+        Event e;
+        uint32_t engine_window_id = Platform_GetWindowID(engine->window);
 
-        if (!ui_handled)
-            Input_ProcessEvent(&e);
-        
-        if (e.type == EVENT_WINDOW_CLOSE)
+        while (Platform_PollEvents(&e))
         {
-            engine->is_running = false;
-        }
-        else if (e.type == EVENT_WINDOW_RESIZE)
-        {
-            Platform_SetWindowSize(engine->window, e.window_resize.width, e.window_resize.height);
-            Engine_NotifyFramebufferResize(engine, e.window_resize.width, e.window_resize.height);
-        }
-        else if (e.type == EVENT_WINDOW_MINIMIZED)
-        {
-            Platform_SetWindowMinimized(engine->window, true);
-        }
-        else if (e.type == EVENT_WINDOW_RESTORED)
-        {
-            Platform_SetWindowMinimized(engine->window, false);
+            if (e.window_id != 0 && e.window_id != engine_window_id)
+                continue;
+            
+            Engine_ProcessEvent(engine, &e);
         }
     }
 
     // Widgets may be submitted from here until Engine_Render builds the UI draw list
-    UI_BeginFrame(Platform_GetWindowWidth(engine->window), Platform_GetWindowHeight(engine->window), Time_DeltaTime());
+    uint32_t output_width = 0;
+    uint32_t output_height = 0;
+    Engine_GetOutputSize(engine, &output_width, &output_height);
+    UI_BeginFrame(output_width, output_height, Time_DeltaTime());
 
     // Modal events already advanced this iteration while the native loop was blocking
     if (engine->modal.update_performed)
