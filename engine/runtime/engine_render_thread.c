@@ -911,6 +911,37 @@ static void EngineRenderThread_DrawSnapshot(Renderer* renderer, const RenderFram
 
 
 
+// Draws one claimed frame slot into the output and publishes its result
+static void EngineRenderThread_ExecuteFrame(PrismEngine* engine, uint32_t slot_index, const RenderFrame* frame, bool is_redraw, uint32_t output_width, uint32_t output_height)
+{
+    RenderFrameResult result = {0};
+    result.frame_id = frame->frame_id;
+
+    Render_Resize(engine->renderer, output_width, output_height);
+    
+    if (engine->output_target.id != 0)
+        Render_ResizeRenderTarget(engine->renderer, engine->output_target, output_width, output_height);
+    
+    EngineRenderThread_DrawSnapshot(engine->renderer, frame, is_redraw, output_width, output_height);
+    
+    Render_DrawOverlay(engine->renderer, &frame->retained_ui, output_width, output_height);
+    Render_DrawOverlay(engine->renderer, &frame->immediate_ui, output_width, output_height);
+    result.probe_result_count = Render_GetProbeResults(engine->renderer, result.probe_results, RENDER_FRAME_MAX_PROBES);
+    Render_GetStats(engine->renderer, &result.stats);
+    Render_Present(engine->renderer);
+    
+    RenderFrameQueue_CompleteRead(&engine->render_worker.frame_queue, slot_index, &result);
+}
+
+
+
+
+
+
+
+
+
+
 // Owns the graphics context and consumes submitted frames and renderer commands
 static int EngineRenderThread_Main(void* user_data)
 {
@@ -942,19 +973,7 @@ static int EngineRenderThread_Main(void* user_data)
 
         if (RenderFrameQueue_WaitRead(&engine->render_worker.frame_queue, &slot_index, &frame, &is_redraw, &output_width, &output_height))
         {
-            RenderFrameResult result = {0};
-            result.frame_id = frame->frame_id;
-
-            Render_Resize(engine->renderer, output_width, output_height);
-
-            EngineRenderThread_DrawSnapshot(engine->renderer, frame, is_redraw, output_width, output_height);
-            Render_DrawOverlay(engine->renderer, &frame->retained_ui, output_width, output_height);
-            Render_DrawOverlay(engine->renderer, &frame->immediate_ui, output_width, output_height);
-            result.probe_result_count = Render_GetProbeResults(engine->renderer, result.probe_results, RENDER_FRAME_MAX_PROBES);
-            Render_GetStats(engine->renderer, &result.stats);
-            Render_Present(engine->renderer);
-            
-            RenderFrameQueue_CompleteRead(&engine->render_worker.frame_queue, slot_index, &result);
+            EngineRenderThread_ExecuteFrame(engine, slot_index, frame, is_redraw, output_width, output_height);
             continue;
         }
 
@@ -1102,4 +1121,35 @@ bool EngineRenderThread_ApplyOneCompletion(PrismEngine* engine, bool wait)
 void EngineRenderThread_PumpCompletions(PrismEngine* engine)
 {
     while (EngineRenderThread_ApplyOneCompletion(engine, false)) { }
+}
+
+
+
+
+
+
+
+
+
+
+// Consumes the committed frame on the calling thread, which must own the graphics context
+bool EngineRenderThread_RenderInline(PrismEngine* engine)
+{
+    if (!engine || !engine->renderer)
+        return false;
+
+    uint32_t slot_index = 0;
+    
+    const RenderFrame* frame = NULL;
+    bool is_redraw = false;
+    
+    uint32_t output_width = 0;
+    uint32_t output_height = 0;
+    
+    // Only called right after a commit, so a ready slot exists and this never blocks
+    if (!RenderFrameQueue_WaitRead(&engine->render_worker.frame_queue, &slot_index, &frame, &is_redraw, &output_width, &output_height))
+        return false;
+    
+    EngineRenderThread_ExecuteFrame(engine, slot_index, frame, is_redraw, output_width, output_height);
+    return true;
 }

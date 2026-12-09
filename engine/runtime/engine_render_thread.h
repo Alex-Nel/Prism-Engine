@@ -118,6 +118,9 @@ bool EngineRenderThread_ApplyOneCompletion(struct PrismEngine* engine, bool wait
 // Applies every render completion currently available without blocking
 void EngineRenderThread_PumpCompletions(struct PrismEngine* engine);
 
+// Draws the just-committed frame on the calling thread instead of the render worker (hosted mode)
+bool EngineRenderThread_RenderInline(struct PrismEngine* engine);
+
 
 
 
