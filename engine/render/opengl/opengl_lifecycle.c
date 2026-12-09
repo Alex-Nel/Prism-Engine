@@ -5,11 +5,12 @@
 
 
 // Initializes an OpenGL renderer.
-Renderer* OpenGL_Init(void* native_window, uint32_t init_width, uint32_t init_height)
+Renderer* OpenGL_Init(void* native_window, Render_LoadProcFn load_proc, uint32_t init_width, uint32_t init_height)
 {
-    if (!native_window)
+    // Without a native window, the renderer uses the host's current context and never owns a surface
+    if (!native_window && !load_proc)
     {
-        Log_Error("ERROR: OpenGL renderer requires a native window handle.");
+        Log_Error("ERROR: OpenGL renderer requires a native window handle or a host GL loader.");
         return NULL;
     }
 
@@ -22,13 +23,15 @@ Renderer* OpenGL_Init(void* native_window, uint32_t init_width, uint32_t init_he
     OpenGL_Backend* internal = malloc(sizeof(OpenGL_Backend));
     memset(internal, 0, sizeof(OpenGL_Backend));
 
-    if (!RenderGLSurface_Init(&internal->surface, native_window))
+    if (native_window && !RenderGLSurface_Init(&internal->surface, native_window))
     {
         Log_Error("ERROR: Failed to create OpenGL context.");
         free(internal);
         free(r);
         return NULL;
     }
+
+    bool is_hosted = native_window == NULL;
 
     internal->state.window_width = init_width;
     internal->state.window_height = init_height;
@@ -61,7 +64,8 @@ Renderer* OpenGL_Init(void* native_window, uint32_t init_width, uint32_t init_he
     }
 
     // Load OpenGL functions using the renderer-owned surface loader
-    if (!gladLoadGLLoader((GLADloadproc)RenderGLSurface_GetProcAddress))
+    GLADloadproc loader = is_hosted ? (GLADloadproc)load_proc : (GLADloadproc)RenderGLSurface_GetProcAddress;
+    if (!gladLoadGLLoader(loader))
     {
         Log_Error("ERROR: Failed to initialize OpenGL loader.");
         RenderGLSurface_Shutdown(&internal->surface);
@@ -226,10 +230,15 @@ Renderer* OpenGL_Init(void* native_window, uint32_t init_width, uint32_t init_he
     uint32_t win_h = init_height;
 
     // Depth blits require matching source/destination depth-stencil formats. Mirror the actual default framebuffer layout selected by the window system.
+    // A hosted renderer only resolves into its own render targets, which use this same format.
     GLint default_depth_bits = 24;
-    GLint default_stencil_bits = 0;
-    glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH, GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE, &default_depth_bits);
-    glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_STENCIL, GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE, &default_stencil_bits);
+    GLint default_stencil_bits = 8;
+    if (!is_hosted)
+    {
+        default_stencil_bits = 0;
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH, GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE, &default_depth_bits);
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_STENCIL, GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE, &default_stencil_bits);
+    }
 
     if (default_stencil_bits > 0)
     {
@@ -386,7 +395,7 @@ Renderer* OpenGL_Init(void* native_window, uint32_t init_width, uint32_t init_he
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT); // MUST repeat to tile over screen
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
 
-    OpenGL_BindDefaultFramebuffer();
+    OpenGL_BindOutputFramebuffer(internal);
 
 
     // Generate light spheres
@@ -470,6 +479,11 @@ Renderer* OpenGL_Init(void* native_window, uint32_t init_width, uint32_t init_he
     r->CreateEnvironmentMap = OpenGL_CreateEnvironmentMap;
     r->DestroyEnvironmentMap = OpenGL_DestroyEnvironmentMap;
 
+    r->CreateRenderTarget = OpenGL_CreateRenderTarget;
+    r->ResizeRenderTarget = OpenGL_ResizeRenderTarget;
+    r->DestroyRenderTarget = OpenGL_DestroyRenderTarget;
+    r->GetRenderTargetTexture = OpenGL_GetRenderTargetTexture;
+
     r->BeginWorld = OpenGL_BeginWorld;
     r->SubmitItem = OpenGL_SubmitItem;
     r->EndWorld = OpenGL_EndWorld;
@@ -515,6 +529,13 @@ void OpenGL_Shutdown(Renderer* r)
             Render_DestroyEnvironmentMap(r, (EnvironmentMapHandle){i});
     }
 
+    // Destroy all render targets
+    for (uint32_t i = 1; i < MAX_RENDER_TARGETS; i++)
+    {
+        if (internal->render_target_pool[i].active)
+            OpenGL_DestroyRenderTarget(r, (RenderTargetHandle){i});
+    }
+
     // Garbage Collector Loop. We start at 1 because index 0 is the "Invalid/Null" handle.
     for (uint32_t i = 1; i < MAX_RESOURCES; i++)
     {
@@ -545,10 +566,17 @@ void OpenGL_Shutdown(Renderer* r)
 
 
 
-// Presents the OpenGL context to the surface
+// Presents the OpenGL context to the surface. A hosted renderer instead hands the default framebuffer back to the host.
 void OpenGL_Present(Renderer* r)
 {
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
+
+    if (!internal->surface.native_window)
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return;
+    }
+
     RenderGLSurface_Present(&internal->surface);
 }
 
@@ -565,6 +593,11 @@ void OpenGL_Present(Renderer* r)
 void OpenGL_SetVSync(Renderer* r, bool enabled)
 {
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
+
+    // A host owns the swap interval of its own context.
+    if (!internal->surface.native_window)
+        return;
+
     RenderGLSurface_SetVSync(&internal->surface, enabled);
 }
 
@@ -809,7 +842,7 @@ static void OpenGL_ResizeRenderTargets(OpenGL_Backend* internal, uint32_t render
     glBindFramebuffer(GL_FRAMEBUFFER, internal->ssao.ssaoBlurFBO);
     glClear(GL_COLOR_BUFFER_BIT);
     
-    OpenGL_BindDefaultFramebuffer();
+    OpenGL_BindOutputFramebuffer(internal);
 }
 
 

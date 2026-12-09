@@ -1056,12 +1056,15 @@ void OpenGL_ExecuteShadowPass(OpenGL_Backend* internal)
 
 
 
-// Restores the default window framebuffer for forward rendering.
-void OpenGL_BindDefaultFramebuffer()
+// Binds the current output framebuffer (the window or a render target) for forward rendering.
+void OpenGL_BindOutputFramebuffer(OpenGL_Backend* internal)
 {
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glDrawBuffer(GL_BACK);
-    glReadBuffer(GL_BACK);
+    GLuint fbo = internal->state.output_fbo;
+    GLenum buffer = fbo != 0 ? GL_COLOR_ATTACHMENT0 : GL_BACK;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glDrawBuffer(buffer);
+    glReadBuffer(buffer);
 }
 
 
@@ -1334,7 +1337,7 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
     // If lighting is disabled, skip lighting pass
     if (!internal->state.settings.enable_lighting)
     {
-        OpenGL_BindDefaultFramebuffer();
+        OpenGL_BindOutputFramebuffer(internal);
         glViewport(0, 0, internal->state.window_width, internal->state.window_height);
         GLuint post_prog = internal->shader_pool[internal->deferred.post_shader.id].program;
         glUseProgram(post_prog);
@@ -1620,7 +1623,7 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
     glCullFace(GL_BACK);
 
     // Convert the completed linear lighting buffer to the display color space.
-    OpenGL_BindDefaultFramebuffer();
+    OpenGL_BindOutputFramebuffer(internal);
     glViewport(0, 0, internal->state.window_width, internal->state.window_height);
 
     GLuint post_prog = internal->shader_pool[internal->deferred.post_shader.id].program;
@@ -2407,8 +2410,20 @@ void OpenGL_BeginWorld(Renderer* r, const RenderView* view, const RenderLighting
     internal->state.clear_flags = view->clear_flags;
     internal->state.clear_color = view->clear_color;
     internal->state.has_env_map = view->has_env_map;
+    internal->state.output_fbo = OpenGL_GetRenderTargetFBO(internal, view->target);
 
-    OpenGL_BindDefaultFramebuffer();
+    // A host may share this context, so restore the state the clear and passes below rely on
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_LESS);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+
+    OpenGL_BindOutputFramebuffer(internal);
     GLbitfield clear_mask = 0;
     if (view->clear_flags & RENDER_CLEAR_COLOR)
     {
@@ -2789,12 +2804,12 @@ void OpenGL_EndWorld(Renderer* r)
 
     // Upscale opaque depth with nearest sampling so native-resolution skybox and transparents depth-test against it.
     glBindFramebuffer(GL_READ_FRAMEBUFFER, internal->ssao.gBufferFBO);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, internal->state.output_fbo);
     glBlitFramebuffer(0, 0, internal->state.render_width, internal->state.render_height,
                       0, 0, internal->state.window_width, internal->state.window_height,
                       GL_DEPTH_BUFFER_BIT, GL_NEAREST);
 
-    OpenGL_BindDefaultFramebuffer();
+    OpenGL_BindOutputFramebuffer(internal);
     glViewport(0, 0, internal->state.window_width, internal->state.window_height);
 
     // Draw Skybox

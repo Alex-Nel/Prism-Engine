@@ -37,5 +37,12 @@ void IO_NormalizePath(const char* input, char* output, size_t out_size);
 // Compares two strings while ignoring the case
 bool IO_StrEqualsIgnoreCase(const char* a, const char* b);
 
+// Sets the directory that engine-internal assets (like shaders) are loaded from. NULL or "" uses the working directory
+void IO_SetEngineAssetRoot(const char* root);
+
+// Prefixes a relative engine asset path with the engine asset root into out_path. Absolute paths are copied as is
+void IO_ResolveEnginePath(const char* relative_path, char* out_path, size_t out_size);
+
+
 
 #endif
