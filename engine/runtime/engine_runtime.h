@@ -70,6 +70,25 @@ typedef struct EngineCameraOverride
 
 
 
+// Sub-struct for hosted mode. A hosted engine has no window and renders synchronously into output_target
+typedef struct EngineHostState
+{
+    RenderTargetHandle output_target;
+    uint32_t viewport_width;
+    uint32_t viewport_height;
+
+    // Scripts capture the mouse through the host, which owns the window
+    bool mouse_captured;
+    void (*set_mouse_capture)(bool captured, void* user_data);
+    void* user_data;
+    
+    // When set, frames are rendered from camera_override instead of the scene's cameras
+    bool has_camera_override;
+    EngineCameraOverride camera_override;
+} EngineHostState;
+
+
+
 // Struct for an "engine"
 typedef struct PrismEngine
 {
@@ -89,23 +108,9 @@ typedef struct PrismEngine
     EngineModalState modal;
     RenderWorkerState render_worker;
 
-    // Deferred cross-thread state (width/height > 0 means a resize is pending)
-    struct {
-        uint32_t width;
-        uint32_t height;
-    } pending_resize;
-
-    // Hosted mode state. A hosted engine has no window and renders synchronously into output_target
+    // Hosted mode. Host is only used when is_hosted is set
     bool is_hosted;
-    EngineHostDesc host;
-    RenderTargetHandle output_target;
-    uint32_t viewport_width;
-    uint32_t viewport_height;
-    bool host_mouse_captured;
-
-    // When set, frames are rendered from camera_override instead of the scene's cameras
-    bool has_camera_override;
-    EngineCameraOverride camera_override;
+    EngineHostState host;
 
 } PrismEngine;
 
@@ -122,16 +127,22 @@ typedef struct ActiveCamera
 
 
 
-// ----- Core functions -----
+// ----- Core functions (engine_core.c) -----
 
 // Initializes Platform, Core, and Render systems
 bool Engine_Init(PrismEngine* engine, const char* window_title, uint32_t window_width, uint32_t window_height, uint32_t target_fps, GraphicsAPI api);
 
-// Initializes Core and Render systems on the host's current graphics context without creating a window
-bool Engine_InitHosted(PrismEngine* engine, const EngineHostDesc* desc);
-
-// Shuts down all systems
+// Shuts down all systems. Safe to call on a partially initialized engine
 void Engine_Shutdown(PrismEngine* engine);
+
+// Sets the active scene pointer
+void Engine_SetActiveScene(PrismEngine* engine, Scene* active_scene);
+
+
+
+
+
+// ----- Loop functions (engine_loop.c) -----
 
 // Routes one event to the UI, input, and window state. Hosted applications push their events through this
 void Engine_ProcessEvent(PrismEngine* engine, Event* e);
@@ -153,10 +164,24 @@ void Engine_Render(PrismEngine* engine);
 
 // Starts the main engine loop
 void Engine_Run(PrismEngine* engine);
-bool Engine_IsRunning(PrismEngine* engine); // Deprecated
 
-// Sets the active scene pointer
-void Engine_SetActiveScene(PrismEngine* engine, Scene* active_scene);
+
+
+
+
+// ----- Hosted functions (engine_host.c) -----
+
+// Initializes Core and Render systems on the host's current graphics context without creating a window
+bool Engine_InitHosted(PrismEngine* engine, const EngineHostDesc* desc);
+
+// Sets the hosted viewport size in pixels. Ignored when not hosted or when either dimension is 0
+void Engine_SetViewportSize(PrismEngine* engine, uint32_t width, uint32_t height);
+
+// Returns the backend-native texture the hosted engine renders into (a GLuint for OpenGL), or 0
+uintptr_t Engine_GetOutputTexture(PrismEngine* engine);
+
+// Renders from the given camera instead of the scene's cameras. NULL goes back to the scene's cameras. Ignored when not hosted
+void Engine_SetCameraOverride(PrismEngine* engine, const EngineCameraOverride* camera);
 
 
 
@@ -187,12 +212,6 @@ void Engine_BuildRenderFrame(PrismEngine* engine, Scene* scene, RenderFrame* fra
 
 // Main function to render a scene
 void Engine_RenderScene(PrismEngine* engine);
-
-// Records a pending framebuffer resize (main thread only)
-void Engine_NotifyFramebufferResize(PrismEngine* engine, uint32_t width, uint32_t height);
-
-// Applies any pending framebuffer resize on the render path (before DrawFrame)
-void Engine_ApplyPendingFramebufferResize(PrismEngine* engine);
 
 
 
@@ -229,15 +248,6 @@ uint32_t Engine_GetTargetFPS(PrismEngine* engine);
 
 // Returns the size the engine renders at: the viewport size when hosted, otherwise the window size
 void Engine_GetOutputSize(PrismEngine* engine, uint32_t* width, uint32_t* height);
-
-// Sets the hosted viewport size in pixels. Ignored when not hosted or when either dimension is 0
-void Engine_SetViewportSize(PrismEngine* engine, uint32_t width, uint32_t height);
-
-// Returns the backend-native texture the hosted engine renders into (a GLuint for OpenGL), or 0
-uintptr_t Engine_GetOutputTexture(PrismEngine* engine);
-
-// Renders from the given camera instead of the scene's cameras. NULL goes back to the scene's cameras
-void Engine_SetCameraOverride(PrismEngine* engine, const EngineCameraOverride* camera);
 
 
 

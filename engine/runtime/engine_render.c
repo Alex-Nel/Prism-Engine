@@ -630,7 +630,7 @@ static void Engine_AppendView(PrismEngine* engine, Scene* scene, RenderFrame* fr
     view_slot->view.window_height = viewport_h;
     view_slot->view.clear_flags = (RenderClearFlags)cam_comp->clear_flags;
     view_slot->view.clear_color = scene->background_color;
-    view_slot->view.target = engine->output_target;
+    view_slot->view.target = engine->host.output_target;
     
     uint32_t remaining = max_items;
     uint32_t frame_capacity = RENDER_FRAME_MAX_ITEMS - frame->item_count;
@@ -705,9 +705,9 @@ void Engine_BuildRenderFrame(PrismEngine* engine, Scene* scene, RenderFrame* fra
 
 
     // The override camera is a temporary, so the scene's cameras are left untouched
-    if (engine->has_camera_override)
+    if (engine->host.has_camera_override)
     {
-        const EngineCameraOverride* camera = &engine->camera_override;
+        const EngineCameraOverride* camera = &engine->host.camera_override;
 
         CameraComponent cam_comp = {0};
 

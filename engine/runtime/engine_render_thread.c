@@ -919,8 +919,8 @@ static void EngineRenderThread_ExecuteFrame(PrismEngine* engine, uint32_t slot_i
 
     Render_Resize(engine->renderer, output_width, output_height);
     
-    if (engine->output_target.id != 0)
-        Render_ResizeRenderTarget(engine->renderer, engine->output_target, output_width, output_height);
+    if (engine->host.output_target.id != 0)
+        Render_ResizeRenderTarget(engine->renderer, engine->host.output_target, output_width, output_height);
     
     EngineRenderThread_DrawSnapshot(engine->renderer, frame, is_redraw, output_width, output_height);
     
