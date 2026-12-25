@@ -484,10 +484,6 @@ Renderer* OpenGL_Init(void* native_window, Render_LoadProcFn load_proc, uint32_t
     r->DestroyRenderTarget = OpenGL_DestroyRenderTarget;
     r->GetRenderTargetTexture = OpenGL_GetRenderTargetTexture;
 
-    r->BeginWorld = OpenGL_BeginWorld;
-    r->SubmitItem = OpenGL_SubmitItem;
-    r->EndWorld = OpenGL_EndWorld;
-
     r->DrawWorld = OpenGL_DrawWorld;
     r->DrawFrame = OpenGL_DrawFrame;
     r->GetProbeResults = OpenGL_GetProbeResults;
@@ -520,7 +516,6 @@ void OpenGL_Shutdown(Renderer* r)
 
     // Clear out any pending draw commands
     internal->command_count = 0;
-    internal->bone_snapshot_count = 0;
 
     // Environment maps contain IBL textures. Free them before the texture pool
     for (uint32_t i = 1; i < MAX_RESOURCES; i++)

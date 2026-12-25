@@ -6,12 +6,8 @@
 #include <string.h>
 
 #include "core/graphics_core.h"
-#include "core/math_core.h"
 #include "core/mesh_core.h"
-#include "core/log_core.h"
-#include "core/io_core.h"
 #include "core/overlay_core.h"
-#include "core/frustum_core.h"
 
 #include "render_structures.h"
 
@@ -45,8 +41,8 @@ typedef struct Renderer
     void (*Resize)(Renderer* r, uint32_t width, uint32_t height);
     void (*Present)(Renderer* r);
     void (*SetVSync)(Renderer* r, bool enabled);
-    bool (*MakeCurrent)(Renderer* r);
-    void (*ReleaseCurrent)(Renderer* r);
+    bool (*MakeCurrent)(Renderer* r);     // May be NULL
+    void (*ReleaseCurrent)(Renderer* r);  // May be NULL
 
 
 
@@ -77,10 +73,6 @@ typedef struct Renderer
 
 
     // --- Command Submission ---
-
-    void (*BeginWorld)(Renderer* r, const RenderView* view, const RenderLighting* lighting);
-    void (*SubmitItem)(Renderer* r, const RenderItem* item);
-    void (*EndWorld)(Renderer* r);
 
     void (*DrawWorld)(Renderer* r, const RenderWorld* world);
     void (*DrawFrame)(Renderer* r, const RenderFrame* frame);
@@ -185,9 +177,11 @@ static inline void Render_SetVSync(Renderer* r, bool enabled)
 
 static inline bool Render_MakeCurrent(Renderer* r)
 {
-    if (r && r->MakeCurrent)
+    if (!r)
+        return false;
+    if (r->MakeCurrent)
         return r->MakeCurrent(r);
-    return false;
+    return true;
 }
 
 static inline void Render_ReleaseCurrent(Renderer* r)
@@ -452,27 +446,6 @@ static inline uintptr_t Render_GetRenderTargetTexture(Renderer* r, RenderTargetH
 
 
 
-
-// Begins a world rendering pass, setting up the view and lighting
-static inline void Render_BeginWorld(Renderer* r, const RenderView* view, const RenderLighting* lighting)
-{
-    if (r && Render_HasDirectAccess(r) && r->BeginWorld && view && lighting)
-        r->BeginWorld(r, view, lighting);
-}
-
-// Submits a single item for rendering in the current world pass
-static inline void Render_SubmitItem(Renderer* r, const RenderItem* item)
-{
-    if (r && Render_HasDirectAccess(r) && r->SubmitItem && item)
-        r->SubmitItem(r, item);
-}
-
-// Ends the current world rendering pass and dispatches it
-static inline void Render_EndWorld(Renderer* r)
-{
-    if (r && Render_HasDirectAccess(r) && r->EndWorld)
-        r->EndWorld(r);
-}
 
 // Draws a complete view snapshot. Backends must implement DrawWorld.
 static inline void Render_DrawWorld(Renderer* r, const RenderWorld* world)

@@ -477,7 +477,7 @@ typedef struct RenderLighting
 
 
 
-// View snapshot. Caller pointers only need to stay valid for the DrawWorld call. The backend copies items, bones, lights, and probes into its own storage.
+// View snapshot. Caller pointers (items and bone matrices) must stay valid for the DrawWorld call. The backend copies items, bones, lights, and probes into its own storage.
 typedef struct RenderWorld
 {
     RenderView view;

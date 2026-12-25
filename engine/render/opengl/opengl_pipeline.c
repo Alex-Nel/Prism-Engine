@@ -1,4 +1,5 @@
 #include "opengl_internal.h"
+#include "core/frustum_core.h"
 #include "render/shadow_cascades.h"
 
 
@@ -2397,13 +2398,9 @@ void OpenGL_DrawSkybox(OpenGL_Backend* internal)
 
 
 
-// Sets the global camera matrices for the current frame
-void OpenGL_BeginWorld(Renderer* r, const RenderView* view, const RenderLighting* lighting)
+// Copies view state, resets baseline GL state, clears the output FBO, and binds the shadow array
+static void OpenGL_PrepareView(OpenGL_Backend* internal, const RenderView* view)
 {
-    OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
-    if (!view)
-        return;
-
     internal->state.view_matrix = view->view_matrix;
     internal->state.projection_matrix = view->projection_matrix;
     internal->state.camera_pos = view->camera_pos;
@@ -2447,20 +2444,20 @@ void OpenGL_BeginWorld(Renderer* r, const RenderView* view, const RenderLighting
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D_ARRAY, internal->shadow.depthMapTextureArray);
     glActiveTexture(GL_TEXTURE0);
+}
 
-    // If lighting packet does not exist, set everything to 0 and return
-    if (!lighting)
-    {
-        internal->state.dir_light_count = 0;
-        internal->state.point_light_count = 0;
-        internal->state.spot_light_count = 0;
-        internal->state.reflection_probe_count = 0;
-        internal->probe_result_count = 0;
-        internal->command_count = 0;
-        internal->bone_snapshot_count = 0;
-        return;
-    }
 
+
+
+
+
+
+
+
+
+// Copies lights, probes, environment, and post-process state; requires view matrices to be set first
+static void OpenGL_PrepareLighting(OpenGL_Backend* internal, const RenderLighting* lighting)
+{
     internal->state.shadow_camera_pos = lighting->shadow_camera_pos;
     internal->state.camera_forward = lighting->camera_forward;
     internal->state.camera_right = lighting->camera_right;
@@ -2517,117 +2514,6 @@ void OpenGL_BeginWorld(Renderer* r, const RenderView* view, const RenderLighting
         internal->state.settings.exposure = lighting->exposure;
     else
         internal->state.settings.exposure = 1.0f;
-    
-    // Reset the queue and bone snapshot for the new frame
-    internal->command_count = 0;
-    internal->bone_snapshot_count = 0;
-}
-
-
-
-
-
-
-
-
-
-
-// Copies an item into the queue and snapshots any borrowed bone matrices.
-void OpenGL_SubmitItem(Renderer* r, const RenderItem* item)
-{
-    if (!r || !item)
-        return;
-
-    OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
-
-    // Return if the queue is full
-    if (internal->command_count >= OpenGL_MaxDrawItems(internal))
-        return;
-    
-    RenderItem* dst = &internal->command_queue[internal->command_count++];
-    *dst = *item;
-
-    if (!dst->bone_matrices)
-        return;
-    
-    if (internal->bone_snapshot_count >= MAX_SNAPSHOT_SKINNED)
-    {
-        dst->bone_matrices = NULL;
-        return;
-    }
-    
-    memcpy(internal->bone_snapshot[internal->bone_snapshot_count], dst->bone_matrices, sizeof(Matrix4) * MAX_BONES);
-    dst->bone_matrices = internal->bone_snapshot[internal->bone_snapshot_count];
-    internal->bone_snapshot_count++;
-}
-
-
-
-
-
-
-
-
-
-
-// Draws a render frame to an openGL context
-void OpenGL_DrawFrame(Renderer* r, const RenderFrame* frame)
-{
-    if (!r || !frame)
-        return;
-
-    OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
-    OpenGL_StatsBeginFrame(internal, frame->frame_id);
-
-    RenderLighting lighting;
-    RenderFrame_FillLighting(frame, &lighting);
-    
-    for (uint32_t v = 0; v < frame->view_count; v++)
-    {
-        OpenGL_StatsBeginView(internal, v);
-        const RenderFrameView* view_slot = &frame->views[v];
-        RenderWorld world = {
-            .view = view_slot->view,
-            .lighting = lighting,
-            .items = view_slot->item_count > 0 ? &frame->items[view_slot->item_start] : NULL,
-            .item_count = view_slot->item_count
-        };
-
-        OpenGL_DrawWorld(r, &world);
-    }
-
-    OpenGL_StatsEndFrame(internal);
-}
-
-
-
-
-
-
-
-
-
-
-// Copies a frozen view snapshot into backend-owned storage and runs EndWorld
-void OpenGL_DrawWorld(Renderer* r, const RenderWorld* world)
-{
-    if (!r || !world)
-        return;
-    
-    OpenGL_BeginWorld(r, &world->view, &world->lighting);
-    
-    OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
-    
-    uint32_t count = world->item_count;
-    if (!world->items)
-        count = 0;
-    uint32_t max_items = OpenGL_MaxDrawItems(internal);
-    if (count > max_items)
-        count = max_items;
-    for (uint32_t i = 0; i < count; i++)
-        OpenGL_SubmitItem(r, &world->items[i]);    
-    
-    OpenGL_EndWorld(r);
 }
 
 
@@ -2736,19 +2622,27 @@ static int CompareRenderCommands(const void* a, const void* b)
 
 
 
-// Sorts the queue, binds the state, and executes the actual GPU draw calls
-void OpenGL_EndWorld(Renderer* r)
+// Copies items into the backend queue, sorts them, records stats, and returns the first transparent index
+static uint32_t OpenGL_BuildCommandQueue(OpenGL_Backend* internal, const RenderItem* items, uint32_t item_count)
 {
-    OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
+    uint32_t count = items ? item_count : 0;
+    uint32_t max_items = OpenGL_MaxDrawItems(internal);
 
-    glViewport(0, 0, internal->state.window_width, internal->state.window_height);
+    if (count > max_items)
+        count = max_items;
 
-    // Sort the command queue
-    qsort(internal->command_queue, internal->command_count, sizeof(RenderItem), CompareRenderCommands);
+    if (count > 0)
+        memcpy(internal->command_queue, items, sizeof(RenderItem) * count);
+
+    internal->command_count = count;
+
+    // Sort the command queue (opaque grouped by shader/material/mesh, transparent back-to-front)
+    if (count > 1)
+        qsort(internal->command_queue, internal->command_count, sizeof(RenderItem), CompareRenderCommands);
 
     // Find where the transparent commands begin
-    uint32_t transparent_start_idx = internal->command_count;
-    for (uint32_t i = 0; i < internal->command_count; i++)
+    uint32_t transparent_start_idx = count;
+    for (uint32_t i = 0; i < count; i++)
     {
         if (internal->command_queue[i].flags & RENDER_ITEM_TRANSPARENT)
         {
@@ -2759,10 +2653,27 @@ void OpenGL_EndWorld(Renderer* r)
 
     if (internal->stats.frame_active)
     {
-        internal->stats.current.items_submitted += internal->command_count;
+        internal->stats.current.items_submitted += count;
         internal->stats.current.opaque_items += transparent_start_idx;
-        internal->stats.current.transparent_items += internal->command_count - transparent_start_idx;
+        internal->stats.current.transparent_items += count - transparent_start_idx;
     }
+
+    return transparent_start_idx;
+}
+
+
+
+
+
+
+
+
+
+
+// Executes shadow, probe, deferred, skybox, and transparent passes for the prepared view
+static void OpenGL_ExecuteWorldPasses(OpenGL_Backend* internal, uint32_t transparent_start_idx)
+{
+    glViewport(0, 0, internal->state.window_width, internal->state.window_height);
 
     // Shadows first so probe capture and deferred lighting use this frame's maps
     if (internal->state.settings.enable_shadows)
@@ -2834,4 +2745,65 @@ void OpenGL_EndWorld(Renderer* r)
     }
 
     glBindVertexArray(0);
+}
+
+
+
+
+
+
+
+
+
+
+// Draws a complete view snapshot using caller-owned item and bone arrays valid for this call
+void OpenGL_DrawWorld(Renderer* r, const RenderWorld* world)
+{
+    if (!r || !world)
+        return;
+
+    OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
+    OpenGL_PrepareView(internal, &world->view);
+    OpenGL_PrepareLighting(internal, &world->lighting);
+
+    uint32_t transparent_start_idx = OpenGL_BuildCommandQueue(internal, world->items, world->item_count);
+    OpenGL_ExecuteWorldPasses(internal, transparent_start_idx);
+}
+
+
+
+
+
+
+
+
+
+
+// Draws a render frame to an openGL context
+void OpenGL_DrawFrame(Renderer* r, const RenderFrame* frame)
+{
+    if (!r || !frame)
+        return;
+
+    OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
+    OpenGL_StatsBeginFrame(internal, frame->frame_id);
+
+    RenderLighting lighting;
+    RenderFrame_FillLighting(frame, &lighting);
+    
+    for (uint32_t v = 0; v < frame->view_count; v++)
+    {
+        OpenGL_StatsBeginView(internal, v);
+        const RenderFrameView* view_slot = &frame->views[v];
+        RenderWorld world = {
+            .view = view_slot->view,
+            .lighting = lighting,
+            .items = view_slot->item_count > 0 ? &frame->items[view_slot->item_start] : NULL,
+            .item_count = view_slot->item_count
+        };
+
+        OpenGL_DrawWorld(r, &world);
+    }
+
+    OpenGL_StatsEndFrame(internal);
 }

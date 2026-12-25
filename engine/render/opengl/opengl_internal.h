@@ -26,7 +26,6 @@
 
 #define MAX_SHADOW_CASTING_SPOTLIGHTS 8
 #define MAX_SHADOW_CASTING_POINT_LIGHTS 8
-#define MAX_SNAPSHOT_SKINNED 1024
 #define OPENGL_GPU_QUERY_RING_SIZE 4
 
 #define SHADOW_WIDTH SHADOW_MAP_RESOLUTION_DEFAULT
@@ -365,8 +364,6 @@ typedef struct OpenGL_Backend
 
     RenderItem command_queue[MAX_COMMANDS];
     uint32_t command_count;
-    Matrix4 bone_snapshot[MAX_SNAPSHOT_SKINNED][MAX_BONES];
-    uint32_t bone_snapshot_count;
     GLReflectionProbe reflection_probes[MAX_REFLECTION_PROBES];
     RenderProbeResult probe_results[MAX_REFLECTION_PROBES];
     uint32_t probe_result_count;
@@ -516,9 +513,6 @@ void ExecuteSSAOPass(OpenGL_Backend* internal);
 void OpenGL_RenderCommandBatch(OpenGL_Backend* internal, uint32_t start_idx, uint32_t end_idx);
 void OpenGL_DrawSkybox(OpenGL_Backend* internal);
 
-void OpenGL_BeginWorld(Renderer* r, const RenderView* view, const RenderLighting* lighting);
-void OpenGL_SubmitItem(Renderer* r, const RenderItem* item);
-void OpenGL_EndWorld(Renderer* r);
 void OpenGL_DrawWorld(Renderer* r, const RenderWorld* world);
 void OpenGL_DrawFrame(Renderer* r, const RenderFrame* frame);
 uint32_t OpenGL_GetProbeResults(Renderer* r, RenderProbeResult* out, uint32_t max_count);

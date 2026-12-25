@@ -65,10 +65,6 @@ static RendererSettings Headless_GetSettings(Renderer* r)
     return ((Headless_Backend*)r->backend_internal_data)->settings;
 }
 
-static void Headless_BeginWorld(Renderer* r, const RenderView* view, const RenderLighting* lighting) {}
-static void Headless_SubmitItem(Renderer* r, const RenderItem* item) {}
-static void Headless_EndWorld(Renderer* r) {}
-
 static void Headless_DrawWorld(Renderer* r, const RenderWorld* world) {}
 static void Headless_DrawFrame(Renderer* r, const RenderFrame* frame) {}
 static uint32_t Headless_GetProbeResults(Renderer* r, RenderProbeResult* out, uint32_t max_count) { return 0; }
@@ -78,8 +74,6 @@ static void Headless_DrawOverlay(Renderer* r, const OverlayDrawList* list, uint3
 
 static void Headless_Present(Renderer* r) {}
 static void Headless_SetVSync(Renderer* r, bool enabled) {}
-static bool Headless_MakeCurrent(Renderer* r) { return true; }
-static void Headless_ReleaseCurrent(Renderer* r) {}
 
 
 // --- Fake Resource Creators ---
@@ -175,8 +169,6 @@ Renderer* Headless_Init()
     r->Resize = Headless_Resize;
     r->Present = Headless_Present;
     r->SetVSync = Headless_SetVSync;
-    r->MakeCurrent = Headless_MakeCurrent;
-    r->ReleaseCurrent = Headless_ReleaseCurrent;
     
     r->CreateMesh = Headless_CreateMesh;
     r->UpdateMesh = Headless_UpdateMesh;
@@ -191,10 +183,6 @@ Renderer* Headless_Init()
 
     r->CreateEnvironmentMap = Headless_CreateEnvironmentMap;
     r->DestroyEnvironmentMap = Headless_DestroyEnvironmentMap;
-
-    r->BeginWorld = Headless_BeginWorld;
-    r->SubmitItem = Headless_SubmitItem;
-    r->EndWorld = Headless_EndWorld;
 
     r->DrawWorld = Headless_DrawWorld;
     r->DrawFrame = Headless_DrawFrame;
