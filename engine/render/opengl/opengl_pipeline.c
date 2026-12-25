@@ -1,6 +1,7 @@
 #include "opengl_internal.h"
 #include "core/frustum_core.h"
 #include "render/shadow_cascades.h"
+#include <stdio.h>
 
 
 
@@ -2321,7 +2322,7 @@ static void OpenGL_UpdateReflectionProbes(OpenGL_Backend* internal, uint32_t opa
         {
             OpenGL_RecordProbeResult(internal, data->entity_id, data->revision, (EnvironmentMapHandle){0}, false);
             
-            Log_Error("ERROR: Failed to capture local IBL probe %u", data->entity_id);
+            OpenGL_LogError(internal, "ERROR: Failed to capture local IBL probe %u", data->entity_id);
         }
     }
 

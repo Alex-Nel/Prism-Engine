@@ -179,6 +179,25 @@ list(APPEND ENGINE_SRCS ${PLATFORM_SRCS})
 # 2. The Public API Implementation (C++ headers)
 file(GLOB_RECURSE API_SRCS "engine/api/src/*.cpp")
 
+# 3. Embedded built-in shaders (generated at build time)
+set(PRISM_EMBEDDED_SHADER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/engine/assets/shaders")
+file(GLOB_RECURSE PRISM_EMBEDDED_SHADERS CONFIGURE_DEPENDS
+    "${PRISM_EMBEDDED_SHADER_DIR}/*.vert"
+    "${PRISM_EMBEDDED_SHADER_DIR}/*.frag"
+    "${PRISM_EMBEDDED_SHADER_DIR}/*.geom"
+)
+set(PRISM_EMBEDDED_SHADERS_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/embedded_shaders.h")
+add_custom_command(
+    OUTPUT "${PRISM_EMBEDDED_SHADERS_HEADER}"
+    COMMAND ${CMAKE_COMMAND}
+        -DSHADER_DIR=${PRISM_EMBEDDED_SHADER_DIR}
+        -DOUTPUT_FILE=${PRISM_EMBEDDED_SHADERS_HEADER}
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_shaders.cmake"
+    DEPENDS ${PRISM_EMBEDDED_SHADERS} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_shaders.cmake"
+    COMMENT "Embedding built-in shaders into embedded_shaders.h"
+    VERBATIM
+)
+
 
 
 
@@ -187,10 +206,10 @@ file(GLOB_RECURSE API_SRCS "engine/api/src/*.cpp")
 
 # If building a DLL, export the symbols
 if(PRISM_BUILD_SHARED_LIBS)
-    add_library(PrismEngineLib SHARED ${ENGINE_SRCS} ${API_SRCS})
+    add_library(PrismEngineLib SHARED ${ENGINE_SRCS} ${API_SRCS} "${PRISM_EMBEDDED_SHADERS_HEADER}")
     target_compile_definitions(PrismEngineLib PRIVATE PRISM_BUILD_DLL)
 else()
-    add_library(PrismEngineLib STATIC ${ENGINE_SRCS} ${API_SRCS})
+    add_library(PrismEngineLib STATIC ${ENGINE_SRCS} ${API_SRCS} "${PRISM_EMBEDDED_SHADERS_HEADER}")
 endif()
 
 # PUBLIC: The user is ONLY allowed to use the C++ headers
@@ -203,6 +222,7 @@ target_include_directories(PrismEngineLib PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}          # Allows api source to include needed headers
     ${CMAKE_CURRENT_SOURCE_DIR}/engine   # Allows engine modules to include each other
     ${CMAKE_CURRENT_SOURCE_DIR}/external # Allows direct inclusion of third-party headers
+    ${CMAKE_CURRENT_BINARY_DIR}/generated # Generated headers (embedded shaders)
     ${box3d_SOURCE_DIR}/src              # Hides physics library
 )
 

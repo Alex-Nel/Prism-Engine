@@ -1,5 +1,4 @@
 #include "opengl_internal.h"
-#include "core/io_core.h"
 
 
 
@@ -515,7 +514,7 @@ EnvironmentMapHandle OpenGL_CreateEnvironmentMap(Renderer* r, const RenderEnviro
 
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
         {
-            Log_Error("ERROR: HDR cubemap capture framebuffer is incomplete on face %u", i);
+            OpenGL_LogError(internal, "ERROR: HDR cubemap capture framebuffer is incomplete on face %u", i);
             break;
         }
         
@@ -805,12 +804,14 @@ GLint OpenGL_GetCachedUniformLocation(OpenGL_Backend* internal, GLuint program, 
 // Uploads vertex and fragment shaders to the GPU to make a complete shader. Returns a handle
 ShaderHandle OpenGL_CreateShader(Renderer* r, const RenderShaderDesc* desc)
 {
-    if (!desc || !desc->vertex_code || !desc->fragment_code)
+    if (!r || !desc || !desc->vertex_code || !desc->fragment_code)
         return (ShaderHandle){0};
+
+    OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
     
     if (desc->format != RENDER_SHADER_GLSL_SOURCE)
     {
-        Log_Error("OpenGL backend only accepts GLSL source shaders.");
+        OpenGL_LogError(internal, "OpenGL backend only accepts GLSL source shaders.");
         return (ShaderHandle){0};
     }
 
@@ -820,8 +821,6 @@ ShaderHandle OpenGL_CreateShader(Renderer* r, const RenderShaderDesc* desc)
     const GLint fragment_length = desc->fragment_size ? (GLint)desc->fragment_size : 0;
     const GLint* vertex_length_ptr = desc->vertex_size ? &vertex_length : NULL;
     const GLint* fragment_length_ptr = desc->fragment_size ? &fragment_length : NULL;
-
-    OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
 
     // Check if another spot in the pool is available
     uint32_t id = 0;
@@ -850,7 +849,7 @@ ShaderHandle OpenGL_CreateShader(Renderer* r, const RenderShaderDesc* desc)
     if (!success)
     {
         glGetShaderInfoLog(vs, 512, NULL, infoLog);
-        Log_Error("ERROR: Vertex Shader Compilation Failed.\nInfo: %s\n", infoLog);
+        OpenGL_LogError(internal, "ERROR: Vertex Shader Compilation Failed.\nInfo: %s\n", infoLog);
     }
 
     // Create fragment shader
@@ -862,7 +861,7 @@ ShaderHandle OpenGL_CreateShader(Renderer* r, const RenderShaderDesc* desc)
     if (!success)
     {
         glGetShaderInfoLog(fs, 512, NULL, infoLog);
-        Log_Error("ERROR: Fragment Shader Compilation Failed.\nInfo: %s\n", infoLog);
+        OpenGL_LogError(internal, "ERROR: Fragment Shader Compilation Failed.\nInfo: %s\n", infoLog);
     }
 
     // Create complete shader
@@ -878,7 +877,7 @@ ShaderHandle OpenGL_CreateShader(Renderer* r, const RenderShaderDesc* desc)
     if (!success)
     {
         glGetProgramInfoLog(shader->program, 512, NULL, infoLog);
-        Log_Error("ERROR: Shader Program Linking Failed.\nInfo: %s\n", infoLog);
+        OpenGL_LogError(internal, "ERROR: Shader Program Linking Failed.\nInfo: %s\n", infoLog);
     }
 
     glDeleteShader(vs);
@@ -910,7 +909,7 @@ ShaderHandle OpenGL_CompileInternalShader(OpenGL_Backend* internal, const char* 
     
     if (slot == 0)
     {
-        Log_Error("ERROR: Failed to allocate internal shader: %s (Pool full)", name);
+        OpenGL_LogError(internal, "ERROR: Failed to allocate internal shader: %s (Pool full)", name);
         return (ShaderHandle){0};
     }
 
@@ -926,7 +925,7 @@ ShaderHandle OpenGL_CompileInternalShader(OpenGL_Backend* internal, const char* 
     if (!success)
     {
         glGetShaderInfoLog(vertex, 1024, NULL, infoLog);
-        Log_Error("ERROR: Internal Vertex Shader Compilation Failed (%s):\n%s", name, infoLog);
+        OpenGL_LogError(internal, "ERROR: Internal Vertex Shader Compilation Failed (%s):\n%s", name, infoLog);
     }
 
     GLuint geometry = 0;
@@ -940,7 +939,7 @@ ShaderHandle OpenGL_CompileInternalShader(OpenGL_Backend* internal, const char* 
         if (!success)
         {
             glGetShaderInfoLog(geometry, 1024, NULL, infoLog);
-            Log_Error("ERROR: Internal Geometry Shader Compilation Failed (%s):\n%s", name, infoLog);
+            OpenGL_LogError(internal, "ERROR: Internal Geometry Shader Compilation Failed (%s):\n%s", name, infoLog);
         }
     }
 
@@ -953,7 +952,7 @@ ShaderHandle OpenGL_CompileInternalShader(OpenGL_Backend* internal, const char* 
     if (!success)
     {
         glGetShaderInfoLog(fragment, 1024, NULL, infoLog);
-        Log_Error("ERROR: Internal Fragment Shader Compilation Failed (%s):\n%s", name, infoLog);
+        OpenGL_LogError(internal, "ERROR: Internal Fragment Shader Compilation Failed (%s):\n%s", name, infoLog);
     }
 
     // Link Program
@@ -968,7 +967,7 @@ ShaderHandle OpenGL_CompileInternalShader(OpenGL_Backend* internal, const char* 
     if (!success)
     {
         glGetProgramInfoLog(program, 1024, NULL, infoLog);
-        Log_Error("ERROR: Internal Shader Linking Failed (%s):\n%s", name, infoLog);
+        OpenGL_LogError(internal, "ERROR: Internal Shader Linking Failed (%s):\n%s", name, infoLog);
         glDeleteProgram(program);
 
         // Clean up shaders
@@ -995,43 +994,6 @@ ShaderHandle OpenGL_CompileInternalShader(OpenGL_Backend* internal, const char* 
         internal->shader_high_watermark = slot;
 
     return (ShaderHandle){slot};
-}
-
-
-
-
-
-// Helper to read files and compile an internal shader
-ShaderHandle OpenGL_CompileInternalShaderFromFile(OpenGL_Backend* internal, const char* name, const char* vert_path, const char* geom_path, const char* frag_path)
-{
-    char resolved_vert[1024];
-    char resolved_frag[1024];
-    char resolved_geom[1024];
-    IO_ResolveEnginePath(vert_path, resolved_vert, sizeof(resolved_vert));
-    IO_ResolveEnginePath(frag_path, resolved_frag, sizeof(resolved_frag));
-    IO_ResolveEnginePath(geom_path, resolved_geom, sizeof(resolved_geom));
-
-    char* vert_src = IO_ReadTextFile(resolved_vert);
-    char* frag_src = IO_ReadTextFile(resolved_frag);
-    char* geom_src = geom_path ? IO_ReadTextFile(resolved_geom) : NULL;
-
-    if (!vert_src || !frag_src || (geom_path && !geom_src))
-    {
-        if (vert_src) free(vert_src);
-        if (frag_src) free(frag_src);
-        if (geom_src) free(geom_src);
-
-        return (ShaderHandle){0};
-    }
-
-    // Call the compiler function we made previously
-    ShaderHandle handle = OpenGL_CompileInternalShader(internal, name, vert_src, geom_src, frag_src);
-
-    free(vert_src);
-    free(frag_src);
-    if (geom_src) free(geom_src);
-
-    return handle;
 }
 
 
@@ -1736,7 +1698,7 @@ static void OpenGL_AllocateRenderTargetStorage(OpenGL_Backend* internal, GLRende
     glBindFramebuffer(GL_FRAMEBUFFER, rt->fbo);
     
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-        Log_Error("ERROR: Render target framebuffer is incomplete.");
+        OpenGL_LogError(internal, "ERROR: Render target framebuffer is incomplete.");
     
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
@@ -1767,7 +1729,7 @@ RenderTargetHandle OpenGL_CreateRenderTarget(Renderer* r, uint32_t width, uint32
 
     if (id == 0)
     {
-        Log_Error("ERROR: Render target pool is full.");
+        OpenGL_LogError(internal, "ERROR: Render target pool is full.");
         return (RenderTargetHandle){0};
     }
 

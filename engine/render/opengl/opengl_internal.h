@@ -1,9 +1,8 @@
-#include "core/log_core.h"
 #include "external/glad/glad.h"
 
 #include "render/render.h"
 #include "render/render_frame.h"
-#include "render/render_surface.h"
+#include "opengl_surface.h"
 #include "render/shadow_cascades.h"
 
 #include <stddef.h>
@@ -373,6 +372,9 @@ typedef struct OpenGL_Backend
 
     uint32_t shader_high_watermark;
     GLShader* last_uniform_shader;
+
+    Render_LogFn log_fn;
+    void* log_user_data;
     
     RenderState state;
 
@@ -435,9 +437,15 @@ static inline GLuint OpenGL_TextureGL(OpenGL_Backend* internal, TextureHandle ha
 
 
 
+// Macro for the Log function
+#define OpenGL_LogError(internal, ...) \
+    Render_LogMessage((internal) ? (internal)->log_fn : NULL, (internal) ? (internal)->log_user_data : NULL, RENDER_LOG_ERROR, __VA_ARGS__)
+
+
+
 // --- OpenGL Lifecycle Functions ---
 
-Renderer* OpenGL_Init(void* native_window, Render_LoadProcFn load_proc, uint32_t init_width, uint32_t init_height);
+Renderer* OpenGL_Init(const RenderInitDesc* desc);
 void OpenGL_Shutdown(Renderer* r);
 void OpenGL_GenerateLightSphere(OpenGL_Backend* internal);
 void OpenGL_InitPipelines(OpenGL_Backend* internal);
@@ -469,7 +477,6 @@ void OpenGL_DestroyEnvMapInternal(OpenGL_Backend* internal, EnvironmentMapHandle
 
 ShaderHandle OpenGL_CreateShader(Renderer* r, const RenderShaderDesc* desc);
 ShaderHandle OpenGL_CompileInternalShader(OpenGL_Backend* internal, const char* name, const char* vertex_src, const char* geom_src, const char* fragment_src);
-ShaderHandle OpenGL_CompileInternalShaderFromFile(OpenGL_Backend* internal, const char* name, const char* vert_path, const char* geom_path, const char* frag_path);
 void OpenGL_DestroyShader(Renderer* r, ShaderHandle shader);
 GLint OpenGL_GetCachedUniformLocation(OpenGL_Backend* internal, GLuint program, const char* name);
 

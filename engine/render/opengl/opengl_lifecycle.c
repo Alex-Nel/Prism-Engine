@@ -1,16 +1,31 @@
 #include "opengl_internal.h"
+#include "embedded_shaders.h"
 
 
 
 
 
 // Initializes an OpenGL renderer.
-Renderer* OpenGL_Init(void* native_window, Render_LoadProcFn load_proc, uint32_t init_width, uint32_t init_height)
+Renderer* OpenGL_Init(const RenderInitDesc* desc)
 {
+    if (!desc)
+        return NULL;
+
+    void* native_window = desc->native_window;
+    Render_LoadProcFn load_proc = desc->gl_load_proc;
+    uint32_t init_width = desc->width;
+    uint32_t init_height = desc->height;
+
     // Without a native window, the renderer uses the host's current context and never owns a surface
     if (!native_window && !load_proc)
     {
-        Log_Error("ERROR: OpenGL renderer requires a native window handle or a host GL loader.");
+        Render_LogMessage(desc->log_fn, desc->log_user_data, RENDER_LOG_ERROR, "ERROR: OpenGL renderer requires a native window handle or a host GL loader.");
+        return NULL;
+    }
+
+    if (native_window && !desc->gl_surface)
+    {
+        Render_LogMessage(desc->log_fn, desc->log_user_data, RENDER_LOG_ERROR, "ERROR: OpenGL renderer requires surface callbacks when given a native window.");
         return NULL;
     }
 
@@ -21,11 +36,20 @@ Renderer* OpenGL_Init(void* native_window, Render_LoadProcFn load_proc, uint32_t
     memset(r, 0, sizeof(Renderer));
 
     OpenGL_Backend* internal = malloc(sizeof(OpenGL_Backend));
-    memset(internal, 0, sizeof(OpenGL_Backend));
-
-    if (native_window && !RenderGLSurface_Init(&internal->surface, native_window))
+    
+    if (!internal)
     {
-        Log_Error("ERROR: Failed to create OpenGL context.");
+        free(r);
+        return NULL;
+    }
+
+    memset(internal, 0, sizeof(OpenGL_Backend));
+    internal->log_fn = desc->log_fn;
+    internal->log_user_data = desc->log_user_data;
+
+    if (native_window && !RenderGLSurface_Init(&internal->surface, native_window, desc->gl_surface))
+    {
+        OpenGL_LogError(internal, "ERROR: Failed to create OpenGL context.");
         free(internal);
         free(r);
         return NULL;
@@ -63,11 +87,11 @@ Renderer* OpenGL_Init(void* native_window, Render_LoadProcFn load_proc, uint32_t
         internal->env_map_pool[i].active = false;
     }
 
-    // Load OpenGL functions using the renderer-owned surface loader
-    GLADloadproc loader = is_hosted ? (GLADloadproc)load_proc : (GLADloadproc)RenderGLSurface_GetProcAddress;
+    // Load OpenGL functions using the host loader or renderer-owned surface hooks
+    GLADloadproc loader = is_hosted ? (GLADloadproc)load_proc : (GLADloadproc)internal->surface.ops.get_proc_address;
     if (!gladLoadGLLoader(loader))
     {
-        Log_Error("ERROR: Failed to initialize OpenGL loader.");
+        OpenGL_LogError(internal, "ERROR: Failed to initialize OpenGL loader.");
         RenderGLSurface_Shutdown(&internal->surface);
         free(internal);
         free(r);
@@ -293,7 +317,7 @@ Renderer* OpenGL_Init(void* native_window, Render_LoadProcFn load_proc, uint32_t
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, internal->ssao.gDepthAttachment, GL_RENDERBUFFER, internal->ssao.gDepth);
 
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-        Log_Error("ERROR: G-Buffer Framebuffer not complete.");
+        OpenGL_LogError(internal, "ERROR: G-Buffer Framebuffer not complete.");
 
     // --- Generate linear HDR lighting target ---
     glGenFramebuffers(1, &internal->deferred.lighting_fbo);
@@ -310,7 +334,7 @@ Renderer* OpenGL_Init(void* native_window, Render_LoadProcFn load_proc, uint32_t
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, internal->deferred.lighting_texture, 0);
 
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-        Log_Error("ERROR: Deferred lighting framebuffer not complete!");
+        OpenGL_LogError(internal, "ERROR: Deferred lighting framebuffer not complete.");
 
     // --- Generate SSAO FBOs ---
     uint32_t initial_ssao_width = win_w / 2;
@@ -705,33 +729,33 @@ void OpenGL_GenerateLightSphere(OpenGL_Backend* internal)
 void OpenGL_InitPipelines(OpenGL_Backend* internal)
 {
     // 1. Forward Pipeline (Main Lit Shaders)
-    internal->forward.default_shader = OpenGL_CompileInternalShaderFromFile(internal, "Foward Default", "assets/shaders/forward/default.vert", NULL, "assets/shaders/forward/default.frag");
-    internal->forward.animated_shader = OpenGL_CompileInternalShaderFromFile(internal, "Forward Animated", "assets/shaders/forward/animated.vert", NULL, "assets/shaders/forward/default.frag");
+    internal->forward.default_shader = OpenGL_CompileInternalShader(internal, "Forward Default", EMBEDDED_SHADER_FORWARD_DEFAULT_VERT, NULL, EMBEDDED_SHADER_FORWARD_DEFAULT_FRAG);
+    internal->forward.animated_shader = OpenGL_CompileInternalShader(internal, "Forward Animated", EMBEDDED_SHADER_FORWARD_ANIMATED_VERT, NULL, EMBEDDED_SHADER_FORWARD_DEFAULT_FRAG);
     
     // 2. Deferred Pipeline
-    internal->deferred.deferred_shader = OpenGL_CompileInternalShaderFromFile(internal, "Deferred Main", "assets/shaders/deferred/deferred_light.vert", NULL, "assets/shaders/deferred/deferred_light.frag");
-    internal->deferred.volume_shader = OpenGL_CompileInternalShaderFromFile(internal, "Deferred Volume", "assets/shaders/deferred/deferred_volume.vert", NULL, "assets/shaders/deferred/deferred_volume.frag");
-    internal->deferred.spot_volume_shader = OpenGL_CompileInternalShaderFromFile(internal, "Deferred Spot Volume", "assets/shaders/deferred/deferred_volume.vert", NULL, "assets/shaders/deferred/deferred_spot_volume.frag");
-    internal->deferred.probe_volume_shader = OpenGL_CompileInternalShaderFromFile(internal, "Deferred Probe Volume", "assets/shaders/deferred/deferred_light.vert", NULL, "assets/shaders/deferred/deferred_probe_volume.frag");
-    internal->deferred.post_shader = OpenGL_CompileInternalShaderFromFile(internal, "Deferred Post", "assets/shaders/deferred/deferred_light.vert", NULL, "assets/shaders/deferred/deferred_post.frag");
+    internal->deferred.deferred_shader = OpenGL_CompileInternalShader(internal, "Deferred Main", EMBEDDED_SHADER_DEFERRED_DEFERRED_LIGHT_VERT, NULL, EMBEDDED_SHADER_DEFERRED_DEFERRED_LIGHT_FRAG);
+    internal->deferred.volume_shader = OpenGL_CompileInternalShader(internal, "Deferred Volume", EMBEDDED_SHADER_DEFERRED_DEFERRED_VOLUME_VERT, NULL, EMBEDDED_SHADER_DEFERRED_DEFERRED_VOLUME_FRAG);
+    internal->deferred.spot_volume_shader = OpenGL_CompileInternalShader(internal, "Deferred Spot Volume", EMBEDDED_SHADER_DEFERRED_DEFERRED_VOLUME_VERT, NULL, EMBEDDED_SHADER_DEFERRED_DEFERRED_SPOT_VOLUME_FRAG);
+    internal->deferred.probe_volume_shader = OpenGL_CompileInternalShader(internal, "Deferred Probe Volume", EMBEDDED_SHADER_DEFERRED_DEFERRED_LIGHT_VERT, NULL, EMBEDDED_SHADER_DEFERRED_DEFERRED_PROBE_VOLUME_FRAG);
+    internal->deferred.post_shader = OpenGL_CompileInternalShader(internal, "Deferred Post", EMBEDDED_SHADER_DEFERRED_DEFERRED_LIGHT_VERT, NULL, EMBEDDED_SHADER_DEFERRED_DEFERRED_POST_FRAG);
 
     // 3. Shadow Pipeline
-    internal->shadow.static_shader = OpenGL_CompileInternalShaderFromFile(internal, "Shadow Static", "assets/shaders/shadow/shadow.vert", NULL, "assets/shaders/shadow/shadow.frag");
-    internal->shadow.skinned_shader = OpenGL_CompileInternalShaderFromFile(internal, "Shadow Skinned", "assets/shaders/shadow/shadow_skinned.vert", NULL, "assets/shaders/shadow/shadow.frag");
-    internal->shadow.point_static_shader = OpenGL_CompileInternalShaderFromFile(internal, "Shadow Point Static", "assets/shaders/shadow/shadow_point_static.vert", "assets/shaders/shadow/shadow_point.geom", "assets/shaders/shadow/shadow_point.frag");
-    internal->shadow.point_skinned_shader = OpenGL_CompileInternalShaderFromFile(internal, "Shadow Point Skinned", "assets/shaders/shadow/shadow_point_skinned.vert", "assets/shaders/shadow/shadow_point.geom", "assets/shaders/shadow/shadow_point.frag");
+    internal->shadow.static_shader = OpenGL_CompileInternalShader(internal, "Shadow Static", EMBEDDED_SHADER_SHADOW_SHADOW_VERT, NULL, EMBEDDED_SHADER_SHADOW_SHADOW_FRAG);
+    internal->shadow.skinned_shader = OpenGL_CompileInternalShader(internal, "Shadow Skinned", EMBEDDED_SHADER_SHADOW_SHADOW_SKINNED_VERT, NULL, EMBEDDED_SHADER_SHADOW_SHADOW_FRAG);
+    internal->shadow.point_static_shader = OpenGL_CompileInternalShader(internal, "Shadow Point Static", EMBEDDED_SHADER_SHADOW_SHADOW_POINT_STATIC_VERT, EMBEDDED_SHADER_SHADOW_SHADOW_POINT_GEOM, EMBEDDED_SHADER_SHADOW_SHADOW_POINT_FRAG);
+    internal->shadow.point_skinned_shader = OpenGL_CompileInternalShader(internal, "Shadow Point Skinned", EMBEDDED_SHADER_SHADOW_SHADOW_POINT_SKINNED_VERT, EMBEDDED_SHADER_SHADOW_SHADOW_POINT_GEOM, EMBEDDED_SHADER_SHADOW_SHADOW_POINT_FRAG);
 
     // 4. Skybox Pipeline
-    internal->skybox.default_shader = OpenGL_CompileInternalShaderFromFile(internal, "Skybox", "assets/shaders/skybox/skybox.vert", NULL, "assets/shaders/skybox/skybox.frag");
+    internal->skybox.default_shader = OpenGL_CompileInternalShader(internal, "Skybox", EMBEDDED_SHADER_SKYBOX_SKYBOX_VERT, NULL, EMBEDDED_SHADER_SKYBOX_SKYBOX_FRAG);
 
     // 5. Generic overlay pipeline used by retained and immediate UI
-    internal->overlay.shader = OpenGL_CompileInternalShaderFromFile(internal, "Overlay Shader", "assets/shaders/ui/ui.vert", NULL, "assets/shaders/ui/ui.frag");
+    internal->overlay.shader = OpenGL_CompileInternalShader(internal, "Overlay Shader", EMBEDDED_SHADER_UI_UI_VERT, NULL, EMBEDDED_SHADER_UI_UI_FRAG);
 
     // 6. SSAO Pipeline
-    internal->ssao.g_buffer_shader = OpenGL_CompileInternalShaderFromFile(internal, "G-Buffer", "assets/shaders/ssao/g_buffer.vert", NULL, "assets/shaders/ssao/g_buffer.frag");
-    internal->ssao.g_buffer_skinned_shader = OpenGL_CompileInternalShaderFromFile(internal, "G-Buffer Skinned", "assets/shaders/ssao/g_buffer_skinned.vert", NULL, "assets/shaders/ssao/g_buffer.frag");
-    internal->ssao.ssao_shader = OpenGL_CompileInternalShaderFromFile(internal, "SSAO Compute", "assets/shaders/ssao/ssao.vert", NULL, "assets/shaders/ssao/ssao.frag");
-    internal->ssao.blur_shader = OpenGL_CompileInternalShaderFromFile(internal, "SSAO Blur", "assets/shaders/ssao/ssao.vert", NULL, "assets/shaders/ssao/ssao_blur.frag");
+    internal->ssao.g_buffer_shader = OpenGL_CompileInternalShader(internal, "G-Buffer", EMBEDDED_SHADER_SSAO_G_BUFFER_VERT, NULL, EMBEDDED_SHADER_SSAO_G_BUFFER_FRAG);
+    internal->ssao.g_buffer_skinned_shader = OpenGL_CompileInternalShader(internal, "G-Buffer Skinned", EMBEDDED_SHADER_SSAO_G_BUFFER_SKINNED_VERT, NULL, EMBEDDED_SHADER_SSAO_G_BUFFER_FRAG);
+    internal->ssao.ssao_shader = OpenGL_CompileInternalShader(internal, "SSAO Compute", EMBEDDED_SHADER_SSAO_SSAO_VERT, NULL, EMBEDDED_SHADER_SSAO_SSAO_FRAG);
+    internal->ssao.blur_shader = OpenGL_CompileInternalShader(internal, "SSAO Blur", EMBEDDED_SHADER_SSAO_SSAO_VERT, NULL, EMBEDDED_SHADER_SSAO_SSAO_BLUR_FRAG);
 
     // The shader evaluates 16 samples. Upload the immutable kernel once instead of looking up and uploading all 64 array elements every frame.
     if (internal->ssao.ssao_shader.id != 0)
@@ -751,11 +775,11 @@ void OpenGL_InitPipelines(OpenGL_Backend* internal)
     }
 
     // 7. IBL Precomputation Pipeline
-    internal->ibl.equirectangular_to_cubemap = OpenGL_CompileInternalShaderFromFile(internal, "Equirectangular to Cubemap", "assets/shaders/ibl/cubemap.vert", NULL, "assets/shaders/ibl/equirectangular_to_cubemap.frag");
-    internal->ibl.irradiance_convolution = OpenGL_CompileInternalShaderFromFile(internal, "Irradiance Convolution", "assets/shaders/ibl/cubemap.vert", NULL, "assets/shaders/ibl/irradiance_convolution.frag");
-    internal->ibl.prefilter = OpenGL_CompileInternalShaderFromFile(internal, "Prefilter", "assets/shaders/ibl/cubemap.vert", NULL, "assets/shaders/ibl/prefilter.frag");
-    internal->ibl.brdf = OpenGL_CompileInternalShaderFromFile(internal, "BRDF LUT", "assets/shaders/ibl/brdf.vert", NULL, "assets/shaders/ibl/brdf.frag");
-    internal->ibl.probe_skybox = OpenGL_CompileInternalShaderFromFile(internal, "Probe Skybox", "assets/shaders/skybox/skybox.vert", NULL, "assets/shaders/ibl/probe_skybox.frag");
+    internal->ibl.equirectangular_to_cubemap = OpenGL_CompileInternalShader(internal, "Equirectangular to Cubemap", EMBEDDED_SHADER_IBL_CUBEMAP_VERT, NULL, EMBEDDED_SHADER_IBL_EQUIRECTANGULAR_TO_CUBEMAP_FRAG);
+    internal->ibl.irradiance_convolution = OpenGL_CompileInternalShader(internal, "Irradiance Convolution", EMBEDDED_SHADER_IBL_CUBEMAP_VERT, NULL, EMBEDDED_SHADER_IBL_IRRADIANCE_CONVOLUTION_FRAG);
+    internal->ibl.prefilter = OpenGL_CompileInternalShader(internal, "Prefilter", EMBEDDED_SHADER_IBL_CUBEMAP_VERT, NULL, EMBEDDED_SHADER_IBL_PREFILTER_FRAG);
+    internal->ibl.brdf = OpenGL_CompileInternalShader(internal, "BRDF LUT", EMBEDDED_SHADER_IBL_BRDF_VERT, NULL, EMBEDDED_SHADER_IBL_BRDF_FRAG);
+    internal->ibl.probe_skybox = OpenGL_CompileInternalShader(internal, "Probe Skybox", EMBEDDED_SHADER_SKYBOX_SKYBOX_VERT, NULL, EMBEDDED_SHADER_IBL_PROBE_SKYBOX_FRAG);
 }
 
 
@@ -810,14 +834,14 @@ static void OpenGL_ResizeRenderTargets(OpenGL_Backend* internal, uint32_t render
 
     glBindFramebuffer(GL_FRAMEBUFFER, internal->ssao.gBufferFBO);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-        Log_Error("ERROR: Resized G-Buffer framebuffer is incomplete.");
+        OpenGL_LogError(internal, "ERROR: Resized G-Buffer framebuffer is incomplete.");
 
     glBindTexture(GL_TEXTURE_2D, internal->deferred.lighting_texture);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, render_width, render_height, 0, GL_RGBA, GL_FLOAT, NULL);
 
     glBindFramebuffer(GL_FRAMEBUFFER, internal->deferred.lighting_fbo);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-        Log_Error("ERROR: Resized deferred lighting framebuffer is incomplete.");
+        OpenGL_LogError(internal, "ERROR: Resized deferred lighting framebuffer is incomplete.");
 
     uint32_t ssao_width = render_width / 2;
     uint32_t ssao_height = render_height / 2;

@@ -1,14 +1,16 @@
 #include "render.h"
-#include "core/log_core.h"
+
+#include <stdarg.h>
+#include <stdio.h>
 
 
 
 // Forward declerations of backend specific initialization functions
 extern Renderer* Headless_Init();
-extern Renderer* OpenGL_Init(void* native_window, Render_LoadProcFn load_proc, uint32_t init_width, uint32_t init_height);
-// extern Renderer* Vulkan_Init(Render_LoadProcFn load_proc);
-// extern Renderer* DirectX_Init(Render_LoadProcFn load_proc);
-// extern Renderer* SoftwareRenderer_Init(Render_LoadProcFn load_proc);
+extern Renderer* OpenGL_Init(const RenderInitDesc* desc);
+// extern Renderer* Vulkan_Init(const RenderInitDesc* desc);
+// extern Renderer* DirectX_Init(const RenderInitDesc* desc);
+// extern Renderer* SoftwareRenderer_Init(const RenderInitDesc* desc);
 
 
 
@@ -70,25 +72,47 @@ bool Render_TryDispatchCommand(Renderer* r, RenderCommandType type, const void* 
 
 
 
-// Initializes the backend depending on the API chosen
-Renderer* Render_Init(GraphicsAPI api, void* native_window, Render_LoadProcFn load_proc, uint32_t init_width, uint32_t init_height)
+// Formats and forwards a log message to an optional renderer log callback
+void Render_LogMessage(Render_LogFn fn, void* user_data, RenderLogLevel level, const char* format, ...)
 {
-    switch (api)
+    if (!fn || !format)
+        return;
+
+    char buffer[2048];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(buffer, sizeof(buffer), format, args);
+    va_end(args);
+
+    fn(user_data, level, buffer);
+}
+
+
+
+
+
+// Initializes the backend depending on the API chosen
+Renderer* Render_Init(const RenderInitDesc* desc)
+{
+    if (!desc)
+        return NULL;
+
+    switch (desc->api)
     {
         case GRAPHICS_API_OPENGL:
-            // Log_Info("Initializing OpenGL...");
-            return OpenGL_Init(native_window, load_proc, init_width, init_height);
+            // Render_LogMessage(desc->log_fn, desc->log_user_data, RENDER_LOG_INFO, "Initializing OpenGL...");
+            return OpenGL_Init(desc);
         case GRAPHICS_API_VULKAN:
-            Log_Info("Vulkan not implemented yet");
+            Render_LogMessage(desc->log_fn, desc->log_user_data, RENDER_LOG_INFO, "Vulkan not implemented yet");
             return NULL;
         case GRAPHICS_API_DIRECTX:
-            Log_Info("DirectX not implemented yet");
+            Render_LogMessage(desc->log_fn, desc->log_user_data, RENDER_LOG_INFO, "DirectX not implemented yet");
             return NULL;
         case GRAPHICS_API_NONE:
-            // Log_Info("Initializing Headless mode...");
+            // Render_LogMessage(desc->log_fn, desc->log_user_data, RENDER_LOG_INFO, "Initializing Headless mode...");
             return Headless_Init();
         default:
-            Log_Info("Default renderer not implemented yet");
+            Render_LogMessage(desc->log_fn, desc->log_user_data, RENDER_LOG_INFO, "Default renderer not implemented yet");
             return NULL;
     }
 }

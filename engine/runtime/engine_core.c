@@ -143,6 +143,55 @@ bool Engine_InitSystems(PrismEngine* engine, bool init_ui, bool start_render_thr
 
 
 
+// Forwards renderer log callbacks into core logging
+void Engine_RenderLogCallback(void* user_data, RenderLogLevel level, const char* message)
+{
+    (void)user_data;
+
+    switch (level)
+    {
+        case RENDER_LOG_WARN:
+            Log_Warning("%s", message);
+            break;
+        case RENDER_LOG_ERROR:
+            Log_Error("%s", message);
+            break;
+        case RENDER_LOG_INFO:
+        default:
+            Log_Info("%s", message);
+            break;
+    }
+}
+
+
+
+
+
+// Applies API-specific window/surface attributes before Platform_Init creates the window
+static void Engine_ConfigurePlatformSurface(GraphicsAPI api)
+{
+    switch (api)
+    {
+        case GRAPHICS_API_OPENGL:
+            Platform_SetGLAttribute(GRAPHICS_GL_ATTR_CONTEXT_MAJOR_VERSION, 3);
+            Platform_SetGLAttribute(GRAPHICS_GL_ATTR_CONTEXT_MINOR_VERSION, 3);
+            Platform_SetGLAttribute(GRAPHICS_GL_ATTR_CONTEXT_PROFILE_MASK, GRAPHICS_GL_PROFILE_CORE);
+            Platform_SetGLAttribute(GRAPHICS_GL_ATTR_DOUBLEBUFFER, 1);
+            Platform_SetGLAttribute(GRAPHICS_GL_ATTR_DEPTH_SIZE, 24);
+            break;
+        case GRAPHICS_API_VULKAN:
+        case GRAPHICS_API_DIRECTX:
+        case GRAPHICS_API_SOFTWARE:
+        case GRAPHICS_API_NONE:
+        default:
+            break;
+    }
+}
+
+
+
+
+
 // Initializes all engine systems
 bool Engine_Init(PrismEngine* engine, const char* window_title, uint32_t window_width, uint32_t window_height, uint32_t target_fps, GraphicsAPI api)
 {
@@ -150,7 +199,7 @@ bool Engine_Init(PrismEngine* engine, const char* window_title, uint32_t window_
     engine->target_fps = target_fps;
 
     if (api != GRAPHICS_API_NONE)
-        Render_ConfigurePlatformSurface(api);
+        Engine_ConfigurePlatformSurface(api);
 
     // Platform Init
     engine->window = Platform_Init(window_title, window_width, window_height, api);
@@ -167,8 +216,29 @@ bool Engine_Init(PrismEngine* engine, const char* window_title, uint32_t window_
     if (engine->window)
         native_window = Platform_GetNativeWindow(engine->window);
 
+    RenderGLSurfaceOps gl_surface_ops = {
+        .create_context = Platform_GL_CreateContext,
+        .destroy_context = Platform_GL_DestroyContext,
+        .make_current = Platform_GL_MakeCurrent,
+        .release_current = Platform_GL_ReleaseCurrent,
+        .swap_buffers = Platform_GL_SwapBuffers,
+        .set_swap_interval = Platform_GL_SetSwapInterval,
+        .get_proc_address = Platform_GL_GetProcAddress
+    };
+
     // Render Init
-    engine->renderer = Render_Init(api, native_window, NULL, window_width, window_height);
+    RenderInitDesc render_desc = {
+        .api = api,
+        .width = window_width,
+        .height = window_height,
+        .log_fn = Engine_RenderLogCallback,
+        .log_user_data = NULL,
+        .native_window = native_window,
+        .gl_surface = (api == GRAPHICS_API_OPENGL && native_window) ? &gl_surface_ops : NULL,
+        .gl_load_proc = NULL
+    };
+    
+    engine->renderer = Render_Init(&render_desc);
     if (!engine->renderer)
     {
         Log_Error("Renderer failed to initialize.\n");

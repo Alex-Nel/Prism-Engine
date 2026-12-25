@@ -18,6 +18,9 @@ void Engine_OnModalEvent(Window* window, void* userdata);
 // Records a hosted mouse capture change and lets the host apply it to its own window (engine_host.c)
 void Engine_SetHostMouseCapture(PrismEngine* engine, bool captured);
 
+// Forwards renderer log callbacks into core logging (engine_core.c)
+void Engine_RenderLogCallback(void* user_data, RenderLogLevel level, const char* message);
+
 
 
 #endif // ENGINE_INTERNAL_H

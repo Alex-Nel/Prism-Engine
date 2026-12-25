@@ -29,7 +29,17 @@ bool Engine_InitHosted(PrismEngine* engine, const EngineHostDesc* desc)
     IO_SetEngineAssetRoot(desc->engine_assets_root);
     
     // The host's context must be current. The renderer loads from it and never owns a surface
-    engine->renderer = Render_Init(desc->api, NULL, desc->load_proc, desc->width, desc->height);
+    RenderInitDesc render_desc = {
+        .api = desc->api,
+        .width = desc->width,
+        .height = desc->height,
+        .log_fn = Engine_RenderLogCallback,
+        .log_user_data = NULL,
+        .native_window = NULL,
+        .gl_load_proc = desc->load_proc
+    };
+    
+    engine->renderer = Render_Init(&render_desc);
     if (!engine->renderer)
     {
         Log_Error("Renderer failed to initialize.\n");

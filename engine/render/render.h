@@ -14,16 +14,118 @@
 
 
 
+
+typedef struct Renderer Renderer;
+typedef struct RenderFrame RenderFrame;
+
+
+
+
+
+// ----------------------
+// --- Initialization ---
+// ----------------------
+
+
+
+// Function pointer for loading graphics API procedures
+typedef void* (*Render_LoadProcFn)(const char* name);
+
+
+
+// Severity passed to optional renderer logging callbacks
+typedef enum RenderLogLevel
+{
+    RENDER_LOG_INFO,
+    RENDER_LOG_WARN,
+    RENDER_LOG_ERROR
+} RenderLogLevel;
+
+
+
+// Optional logging callback; message is already formatted and null-terminated
+typedef void (*Render_LogFn)(void* user_data, RenderLogLevel level, const char* message);
+
+
+
+// Host/platform-provided OpenGL surface and context hooks (used when native_window is non-NULL)
+typedef struct RenderGLSurfaceOps
+{
+    void* (*create_context)(void* native_window);
+    void  (*destroy_context)(void* context);
+    bool  (*make_current)(void* native_window, void* context);
+    void  (*release_current)(void);
+    void  (*swap_buffers)(void* native_window);
+    void  (*set_swap_interval)(int interval);
+    Render_LoadProcFn get_proc_address;
+} RenderGLSurfaceOps;
+
+
+
+// Initialization descriptor passed to Render_Init
+typedef struct RenderInitDesc
+{
+    GraphicsAPI api;
+    uint32_t width;
+    uint32_t height;
+
+    // Optional logging callback (no-op when NULL)
+    Render_LogFn log_fn;
+    void* log_user_data;
+
+    // Backend-specific handles (OpenGL: native_window + gl_surface, or NULL + gl_load_proc for a host-owned context)
+    void* native_window;
+    const RenderGLSurfaceOps* gl_surface;
+    Render_LoadProcFn gl_load_proc;
+} RenderInitDesc;
+
+
+
+// Initializes a renderer from the given descriptor
+Renderer* Render_Init(const RenderInitDesc* desc);
+
+// Formats and forwards a log message to an optional renderer log callback
+void Render_LogMessage(Render_LogFn fn, void* user_data, RenderLogLevel level, const char* format, ...);
+
+
+
+
+
+
+
+
+
+
+// -----------------------------------
+// --- Runtime Command Dispatching ---
+// -----------------------------------
+
+
+
 // Optional runtime hook that forwards a renderer command to its chosen execution context
 typedef bool (*RenderCommandDispatchFunction)(void* user_data, RenderCommandType type, const void* input, void* output);
 
 // Optional runtime hook that reports whether direct backend access is currently safe
 typedef bool (*RenderDirectAccessFunction)(void* user_data);
 
+// Installs optional runtime-owned command forwarding without coupling the renderer to threading
+void Render_SetCommandDispatch(Renderer* r, RenderCommandDispatchFunction dispatch, RenderDirectAccessFunction direct_access_check, void* user_data);
+
+// Removes runtime-owned command forwarding callbacks
+void Render_ClearCommandDispatch(Renderer* r);
+
+// Returns whether the calling thread may directly execute rendering functions
+bool Render_HasDirectAccess(Renderer* r);
+
+// Gives an installed runtime dispatcher a chance to handle a renderer command
+bool Render_TryDispatchCommand(Renderer* r, RenderCommandType type, const void* input, void* output);
 
 
-typedef struct Renderer Renderer;
-typedef struct RenderFrame RenderFrame;
+
+
+
+
+
 
 
 
@@ -106,23 +208,6 @@ typedef struct Renderer
 
 
 
-// Function pointer for loading graphics API procedures
-typedef void* (*Render_LoadProcFn)(const char* name);
-
-// Initializes a renderer bound to a native window handle, or to the caller's current context when native_window is NULL and load_proc is provided
-Renderer* Render_Init(GraphicsAPI api, void* native_window, Render_LoadProcFn load_proc, uint32_t init_width, uint32_t init_height);
-
-// Installs optional runtime-owned command forwarding without coupling the renderer to threading
-void Render_SetCommandDispatch(Renderer* r, RenderCommandDispatchFunction dispatch, RenderDirectAccessFunction direct_access_check, void* user_data);
-
-// Removes runtime-owned command forwarding callbacks
-void Render_ClearCommandDispatch(Renderer* r);
-
-// Returns whether the calling thread may directly execute rendering functions
-bool Render_HasDirectAccess(Renderer* r);
-
-// Gives an installed runtime dispatcher a chance to handle a renderer command
-bool Render_TryDispatchCommand(Renderer* r, RenderCommandType type, const void* input, void* output);
 
 
 
