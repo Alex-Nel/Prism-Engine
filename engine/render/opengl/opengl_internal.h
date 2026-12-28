@@ -3,6 +3,7 @@
 #include "render/render.h"
 #include "render/render_frame.h"
 #include "opengl_surface.h"
+#include "opengl_uniforms.h"
 #include "render/shadow_cascades.h"
 
 #include <stddef.h>
@@ -318,10 +319,6 @@ typedef struct GL_OverlayPipeline
 {
     GLuint vbo, vao, ebo;
     ShaderHandle shader;
-
-    GLint uniform_tex;
-    GLint uniform_proj;
-    GLint uniform_sdf;
 } GL_OverlayPipeline;
 
 
@@ -385,6 +382,8 @@ typedef struct OpenGL_Backend
     GLuint default_white_texture;
     GLuint default_normal_texture;
     GLuint default_black_texture;
+
+    GLuint ubos[OPENGL_UBO_COUNT];
 
     GLRendererStats stats;
     RenderGLSurface surface;
@@ -486,6 +485,8 @@ ShaderHandle OpenGL_CreateShader(Renderer* r, const RenderShaderDesc* desc);
 ShaderHandle OpenGL_CompileInternalShader(OpenGL_Backend* internal, const char* name, const char* vertex_src, const char* geom_src, const char* fragment_src);
 void OpenGL_DestroyShader(Renderer* r, ShaderHandle shader);
 GLint OpenGL_GetCachedUniformLocation(OpenGL_Backend* internal, GLuint program, const char* name);
+void OpenGL_BindShaderSlots(GLuint program);
+void OpenGL_UploadUBO(OpenGL_Backend* internal, OpenGL_UBOSlot slot, const void* data, size_t size);
 
 MaterialHandle OpenGL_CreateMaterial(Renderer* r, const RenderMaterialDesc* desc);
 void OpenGL_UpdateMaterial(Renderer* r, MaterialHandle handle, const RenderMaterialDesc* desc);

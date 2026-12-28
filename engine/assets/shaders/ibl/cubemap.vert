@@ -4,13 +4,17 @@ layout (location = 0) in vec3 aPos;
 
 out vec3 WorldPos;
 
-uniform mat4 projection;
-uniform mat4 view;
+layout (std140) uniform PassBlock
+{
+    mat4 u_Projection;
+    mat4 u_View;
+    vec4 u_Params; // x = roughness
+};
 
 
 
 void main()
 {
     WorldPos = aPos;
-    gl_Position = projection * view * vec4(WorldPos, 1.0);
+    gl_Position = u_Projection * u_View * vec4(WorldPos, 1.0);
 }

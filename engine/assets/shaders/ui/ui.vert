@@ -1,6 +1,10 @@
 #version 330 core
 
-uniform mat4 ProjMtx;
+layout (std140) uniform PassBlock
+{
+   mat4 u_ProjMtx;
+   ivec4 u_Params; // x = sdf
+};
 
 layout(location = 0) in vec2 Position;
 layout(location = 1) in vec2 TexCoord;
@@ -15,5 +19,5 @@ void main()
 {
    Frag_UV = TexCoord;
    Frag_Color = Color;
-   gl_Position = ProjMtx * vec4(Position.xy, 0, 1);
+   gl_Position = u_ProjMtx * vec4(Position.xy, 0, 1);
 }

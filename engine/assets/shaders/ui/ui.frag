@@ -2,7 +2,12 @@
 
 precision mediump float;
 uniform sampler2D Texture;
-uniform bool u_SDF;
+
+layout (std140) uniform PassBlock
+{
+   mat4 u_ProjMtx;
+   ivec4 u_Params; // x = sdf
+};
 
 in vec2 Frag_UV;
 in vec4 Frag_Color;
@@ -17,7 +22,7 @@ void main()
 {
    vec4 texel = texture(Texture, Frag_UV.st);
 
-   if (u_SDF)
+   if (u_Params.x != 0)
    {
       // Derivatives keep the antialiased edge about one screen pixel wide at any text size
       float edgeWidth = max(length(vec2(dFdx(texel.a), dFdy(texel.a))) * 0.70710678, 0.0001);

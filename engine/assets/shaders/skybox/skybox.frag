@@ -5,9 +5,13 @@ out vec4 FragColor;
 in vec3 TexCoords;
 
 uniform samplerCube u_Skybox;
-uniform float u_Gamma;
-uniform bool u_IsHDR;
-uniform float u_Exposure;
+
+layout (std140) uniform PassBlock
+{
+    mat4 u_View;
+    mat4 u_Projection;
+    vec4 u_Params; // x = gamma, y = exposure, z = isHDR (0.0 or 1.0)
+};
 
 
 
@@ -27,15 +31,17 @@ vec3 ACESFilm(vec3 x)
 
 void main()
 {
+    bool isHDR = u_Params.z > 0.5;
+
     // HDR cubemaps are generated with OpenGL's standard face convention and are sampled directly by the IBL shaders.
     // The legacy six-image skybox loader swaps its X faces, so only that path needs the compatibility flip.
-    vec3 sampleCoords = u_IsHDR ? TexCoords : vec3(-TexCoords.x, TexCoords.y, TexCoords.z);
+    vec3 sampleCoords = isHDR ? TexCoords : vec3(-TexCoords.x, TexCoords.y, TexCoords.z);
     vec3 color = texture(u_Skybox, sampleCoords).rgb;
 
-    float exposure = u_Exposure > 0.001 ? u_Exposure : 1.0;
+    float exposure = u_Params.y > 0.001 ? u_Params.y : 1.0;
     color *= exposure;
 
-    if (u_IsHDR)
+    if (isHDR)
     {
         // HDR textures are linear, so tone-map them to display range
         color = ACESFilm(color);
@@ -47,7 +53,7 @@ void main()
     }
 
     // Apply the user's custom gamma correction
-    float gamma = u_Gamma > 0.01 ? u_Gamma : 2.2;
+    float gamma = u_Params.x > 0.01 ? u_Params.x : 2.2;
     color = pow(color, vec3(1.0 / gamma));
 
     FragColor = vec4(color, 1.0);

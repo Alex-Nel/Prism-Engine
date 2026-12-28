@@ -493,10 +493,8 @@ EnvironmentMapHandle OpenGL_CreateEnvironmentMap(Renderer* r, const RenderEnviro
     // Convert HDR to Cubemap
     GLuint prog = internal->shader_pool[internal->ibl.equirectangular_to_cubemap.id].program;
     glUseProgram(prog);
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, prog, "equirectangularMap"), 0);
-    glActiveTexture(GL_TEXTURE0);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_ALBEDO);
     glBindTexture(GL_TEXTURE_2D, internal->texture_pool[hdr_tex.id].id);
-    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, prog, "projection"), 1, GL_FALSE, (float*)&captureProjection);
     
     glViewport(0, 0, 512, 512);
     glBindFramebuffer(GL_FRAMEBUFFER, internal->ibl.capture_fbo);
@@ -507,9 +505,13 @@ EnvironmentMapHandle OpenGL_CreateEnvironmentMap(Renderer* r, const RenderEnviro
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, internal->ibl.capture_rbo);
     glDrawBuffer(GL_COLOR_ATTACHMENT0);
 
+    GLSL_IBLPassBlock ibl_block = {0};
+    ibl_block.projection = captureProjection;
+
     for (unsigned int i = 0; i < 6; i++)
     {
-        glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, prog, "view"), 1, GL_FALSE, (float*)&captureViews[i]);
+        ibl_block.view = captureViews[i];
+        OpenGL_UploadUBO(internal, OPENGL_UBO_PASS, &ibl_block, sizeof(ibl_block));
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, envCubemap, 0);
 
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
@@ -547,15 +549,14 @@ EnvironmentMapHandle OpenGL_CreateEnvironmentMap(Renderer* r, const RenderEnviro
     
     prog = internal->shader_pool[internal->ibl.irradiance_convolution.id].program;
     glUseProgram(prog);
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, prog, "environmentMap"), 0);
-    glActiveTexture(GL_TEXTURE0);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_ALBEDO);
     glBindTexture(GL_TEXTURE_CUBE_MAP, envCubemap);
-    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, prog, "projection"), 1, GL_FALSE, (float*)&captureProjection);
 
     glViewport(0, 0, 32, 32);
     for (unsigned int i = 0; i < 6; i++)
     {
-        glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, prog, "view"), 1, GL_FALSE, (float*)&captureViews[i]);
+        ibl_block.view = captureViews[i];
+        OpenGL_UploadUBO(internal, OPENGL_UBO_PASS, &ibl_block, sizeof(ibl_block));
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, irradianceMap, 0);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
@@ -580,25 +581,24 @@ EnvironmentMapHandle OpenGL_CreateEnvironmentMap(Renderer* r, const RenderEnviro
 
     prog = internal->shader_pool[internal->ibl.prefilter.id].program;
     glUseProgram(prog);
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, prog, "environmentMap"), 0);
-    glActiveTexture(GL_TEXTURE0);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_ALBEDO);
     glBindTexture(GL_TEXTURE_CUBE_MAP, envCubemap);
-    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, prog, "projection"), 1, GL_FALSE, (float*)&captureProjection);
 
     unsigned int maxMipLevels = 5;
     for (unsigned int mip = 0; mip < maxMipLevels; mip++)
     {
         unsigned int mipWidth  = 128 >> mip;
         unsigned int mipHeight = 128 >> mip;
+
         glBindRenderbuffer(GL_RENDERBUFFER, internal->ibl.capture_rbo);
         glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, mipWidth, mipHeight);
         glViewport(0, 0, mipWidth, mipHeight);
 
-        float roughness = (float)mip / (float)(maxMipLevels - 1);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, prog, "roughness"), roughness);
+        ibl_block.params[0] = (float)mip / (float)(maxMipLevels - 1);
         for (unsigned int i = 0; i < 6; i++)
         {
-            glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, prog, "view"), 1, GL_FALSE, (float*)&captureViews[i]);
+            ibl_block.view = captureViews[i];
+            OpenGL_UploadUBO(internal, OPENGL_UBO_PASS, &ibl_block, sizeof(ibl_block));
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, prefilterMap, mip);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
@@ -893,6 +893,67 @@ ShaderHandle OpenGL_CreateShader(Renderer* r, const RenderShaderDesc* desc)
 
 
 
+// Binds standardized std140 UBO block slots and migrated sampler texture units once after linking
+void OpenGL_BindShaderSlots(GLuint program)
+{
+    static const struct { const char* name; GLuint slot; } k_ubos[] = {
+        { "FrameBlock",    OPENGL_UBO_FRAME    },
+        { "DrawBlock",     OPENGL_UBO_DRAW     },
+        { "MaterialBlock", OPENGL_UBO_MATERIAL },
+        { "LightingBlock", OPENGL_UBO_LIGHTING },
+        { "SkinBlock",     OPENGL_UBO_SKIN     },
+        { "PassBlock",     OPENGL_UBO_PASS     }
+    };
+
+    for (size_t i = 0; i < sizeof(k_ubos) / sizeof(k_ubos[0]); i++)
+    {
+        GLuint idx = glGetUniformBlockIndex(program, k_ubos[i].name);
+        if (idx != GL_INVALID_INDEX)
+            glUniformBlockBinding(program, idx, k_ubos[i].slot);
+    }
+
+    // Bind only samplers for passes migrated to standardized slots (expanded in Milestones 4.2b-d)
+    static const struct { const char* name; GLint slot; } k_samplers[] = {
+        { "Texture",            OPENGL_TEX_SLOT_ALBEDO },
+        { "u_Skybox",           OPENGL_TEX_SLOT_ALBEDO },
+        { "equirectangularMap", OPENGL_TEX_SLOT_ALBEDO },
+        { "environmentMap",     OPENGL_TEX_SLOT_ALBEDO }
+    };
+
+    GLint prev_program = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prev_program);
+    glUseProgram(program);
+    
+    for (size_t i = 0; i < sizeof(k_samplers) / sizeof(k_samplers[0]); i++)
+    {
+        GLint loc = glGetUniformLocation(program, k_samplers[i].name);
+        if (loc != -1)
+            glUniform1i(loc, k_samplers[i].slot);
+    }
+    
+    glUseProgram((GLuint)prev_program);
+}
+
+
+
+
+
+// Uploads data into a standardized UBO slot (orphans previous storage to avoid pipeline stalls)
+void OpenGL_UploadUBO(OpenGL_Backend* internal, OpenGL_UBOSlot slot, const void* data, size_t size)
+{
+    if (!internal || !data || size == 0 || slot >= OPENGL_UBO_COUNT)
+        return;
+
+    glBindBuffer(GL_UNIFORM_BUFFER, internal->ubos[slot]);
+    glBufferData(GL_UNIFORM_BUFFER, (GLsizeiptr)size, NULL, GL_DYNAMIC_DRAW);
+    glBufferSubData(GL_UNIFORM_BUFFER, 0, (GLsizeiptr)size, data);
+    glBindBuffer(GL_UNIFORM_BUFFER, 0);
+}
+
+
+
+
+
 // Helper function to compile an internal engine shader from raw source code strings
 ShaderHandle OpenGL_CompileInternalShader(OpenGL_Backend* internal, const char* name, const char* vertex_src, const char* geom_src, const char* fragment_src)
 {
@@ -983,6 +1044,8 @@ ShaderHandle OpenGL_CompileInternalShader(OpenGL_Backend* internal, const char* 
     if (geometry != 0)
         glDeleteShader(geometry);
     glDeleteShader(fragment);
+
+    OpenGL_BindShaderSlots(program);
 
     // Store in backend
     GLShader* shader = &internal->shader_pool[slot];

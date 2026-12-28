@@ -4,8 +4,12 @@ layout (location = 0) in vec3 aPos;
 
 out vec3 TexCoords;
 
-uniform mat4 u_Projection;
-uniform mat4 u_View;
+layout (std140) uniform PassBlock
+{
+    mat4 u_View;
+    mat4 u_Projection;
+    vec4 u_Params; // x = gamma, y = exposure, z = isHDR (0.0 or 1.0)
+};
 
 void main()
 {

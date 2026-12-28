@@ -1969,15 +1969,17 @@ static bool OpenGL_ConvolveProbeCubemap(OpenGL_Backend* internal, GLEnvironmentM
 
     GLuint program = internal->shader_pool[internal->ibl.irradiance_convolution.id].program;
     glUseProgram(program);
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, "environmentMap"), 0);
-    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, program, "projection"), 1, GL_FALSE, (float*)&capture_projection);
-    glActiveTexture(GL_TEXTURE0);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_ALBEDO);
     glBindTexture(GL_TEXTURE_CUBE_MAP, radiance_cubemap);
     glViewport(0, 0, 32, 32);
 
+    GLSL_IBLPassBlock ibl_block = {0};
+    ibl_block.projection = capture_projection;
+
     for (uint32_t face = 0; face < 6; face++)
     {
-        glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, program, "view"), 1, GL_FALSE, (float*)&capture_views[face]);
+        ibl_block.view = capture_views[face];
+        OpenGL_UploadUBO(internal, OPENGL_UBO_PASS, &ibl_block, sizeof(ibl_block));
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, irradiance_map, 0);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glBindVertexArray(internal->skybox.vao);
@@ -2000,9 +2002,7 @@ static bool OpenGL_ConvolveProbeCubemap(OpenGL_Backend* internal, GLEnvironmentM
 
     program = internal->shader_pool[internal->ibl.prefilter.id].program;
     glUseProgram(program);
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, "environmentMap"), 0);
-    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, program, "projection"), 1, GL_FALSE, (float*)&capture_projection);
-    glActiveTexture(GL_TEXTURE0);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_ALBEDO);
     glBindTexture(GL_TEXTURE_CUBE_MAP, radiance_cubemap);
 
     const uint32_t mip_count = 5;
@@ -2013,11 +2013,12 @@ static bool OpenGL_ConvolveProbeCubemap(OpenGL_Backend* internal, GLEnvironmentM
         glBindRenderbuffer(GL_RENDERBUFFER, internal->ibl.capture_rbo);
         glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, mip_width, mip_height);
         glViewport(0, 0, mip_width, mip_height);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, "roughness"), (float)mip / (float)(mip_count - 1));
+        ibl_block.params[0] = (float)mip / (float)(mip_count - 1);
 
         for (uint32_t face = 0; face < 6; face++)
         {
-            glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, program, "view"), 1, GL_FALSE, (float*)&capture_views[face]);
+            ibl_block.view = capture_views[face];
+            OpenGL_UploadUBO(internal, OPENGL_UBO_PASS, &ibl_block, sizeof(ibl_block));
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, prefilter_map, mip);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             glBindVertexArray(internal->skybox.vao);
@@ -2155,12 +2156,14 @@ static bool OpenGL_CaptureReflectionProbe(OpenGL_Backend* internal, const Reflec
             glDepthMask(GL_FALSE);
             glDisable(GL_CULL_FACE);
             glUseProgram(sky_program);
-            glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, sky_program, "u_View"), 1, GL_FALSE, (float*)&capture_views[face]);
-            glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, sky_program, "u_Projection"), 1, GL_FALSE, (float*)&capture_projection);
-            glUniform1i(OpenGL_GetCachedUniformLocation(internal, sky_program, "u_IsHDR"), probe_src->has_ibl ? 1 : 0);
-            glActiveTexture(GL_TEXTURE0);
+            GLSL_SkyboxPassBlock sky_block = {
+                .view = capture_views[face],
+                .projection = capture_projection,
+                .params = { 0.0f, 1.0f, probe_src->has_ibl ? 1.0f : 0.0f, 0.0f }
+            };
+            OpenGL_UploadUBO(internal, OPENGL_UBO_PASS, &sky_block, sizeof(sky_block));
+            glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_ALBEDO);
             glBindTexture(GL_TEXTURE_CUBE_MAP, probe_src_skybox);
-            glUniform1i(OpenGL_GetCachedUniformLocation(internal, sky_program, "u_Skybox"), 0);
             glBindVertexArray(internal->skybox.vao);
             OpenGL_TrackedDrawArrays(internal, GL_TRIANGLES, 0, 36);
             glDepthMask(GL_TRUE);
@@ -2381,20 +2384,20 @@ void OpenGL_DrawSkybox(OpenGL_Backend* internal)
         GLuint prog = internal->shader_pool[shader_id].program;
         glUseProgram(prog);
         
-        Matrix4 gl_proj = OpenGL_ProjectionToGL(internal->state.projection_matrix);
-        glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, prog, "u_View"), 1, GL_FALSE, (float*)&internal->state.view_matrix);
-        glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, prog, "u_Projection"), 1, GL_FALSE, (float*)&gl_proj);
-        
-        glActiveTexture(GL_TEXTURE0);
+        GLSL_SkyboxPassBlock sky_block = {
+            .view = internal->state.view_matrix,
+            .projection = OpenGL_ProjectionToGL(internal->state.projection_matrix),
+            .params = {
+                internal->state.settings.gamma,
+                internal->state.settings.exposure > 0.001f ? internal->state.settings.exposure : 1.0f,
+                env->has_ibl ? 1.0f : 0.0f,
+                0.0f
+            }
+        };
+        OpenGL_UploadUBO(internal, OPENGL_UBO_PASS, &sky_block, sizeof(sky_block));
+
+        glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_ALBEDO);
         glBindTexture(GL_TEXTURE_CUBE_MAP, internal->texture_pool[tex_id].id);
-
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, prog, "u_Gamma"), internal->state.settings.gamma);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, prog, "u_Exposure"), internal->state.settings.exposure > 0.001f ? internal->state.settings.exposure : 1.0f);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, prog, "u_IsHDR"), env->has_ibl ? 1 : 0);
-
-        GLint skybox_loc = OpenGL_GetCachedUniformLocation(internal, prog, "u_Skybox");
-        if (skybox_loc != -1)
-            glUniform1i(skybox_loc, 0);
         
         glBindVertexArray(internal->skybox.vao);
         OpenGL_TrackedDrawArrays(internal, GL_TRIANGLES, 0, 36); 

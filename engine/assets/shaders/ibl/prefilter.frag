@@ -6,7 +6,13 @@ in vec3 WorldPos;
 
 
 uniform samplerCube environmentMap;
-uniform float roughness;
+
+layout (std140) uniform PassBlock
+{
+    mat4 u_Projection;
+    mat4 u_View;
+    vec4 u_Params; // x = roughness
+};
 
 const float PI = 3.14159265359;
 
@@ -76,7 +82,7 @@ void main()
     for (uint i = 0u; i < SAMPLE_COUNT; i++)
     {
         vec2 Xi = Hammersley(i, SAMPLE_COUNT);
-        vec3 H  = ImportanceSampleGGX(Xi, N, roughness);
+        vec3 H  = ImportanceSampleGGX(Xi, N, u_Params.x);
         vec3 L  = normalize(2.0 * dot(V, H) * H - V);
         
         float NdotL = max(dot(N, L), 0.0);

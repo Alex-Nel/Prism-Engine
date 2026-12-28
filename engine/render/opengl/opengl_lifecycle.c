@@ -104,6 +104,11 @@ Renderer* OpenGL_Init(const RenderInitDesc* desc)
     glEnable(GL_CULL_FACE); // Disables drawing the inside of a mesh
     OpenGL_StatsInit(internal);
 
+    // Create standardized std140 UBOs and bind them to fixed binding points
+    glGenBuffers(OPENGL_UBO_COUNT, internal->ubos);
+    for (GLuint slot = 0; slot < OPENGL_UBO_COUNT; slot++)
+        glBindBufferBase(GL_UNIFORM_BUFFER, slot, internal->ubos[slot]);
+
     // Generate Guaranteed Default 1x1 Textures for Fallbacks & Safe Binding
     unsigned char white_pixel[4]  = { 255, 255, 255, 255 };
     unsigned char normal_pixel[4] = { 128, 128, 255, 255 };
@@ -565,6 +570,7 @@ void OpenGL_Shutdown(Renderer* r)
             Render_DestroyMaterial(r, (MaterialHandle){i});
     }
 
+    glDeleteBuffers(OPENGL_UBO_COUNT, internal->ubos);
     RenderGLSurface_Shutdown(&internal->surface);
     free(internal);
     free(r);

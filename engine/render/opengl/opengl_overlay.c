@@ -9,11 +9,6 @@ void OpenGL_OverlayInit(Renderer* r)
 {
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
     GL_OverlayPipeline* overlay = &internal->overlay;
-    GLuint program = internal->shader_pool[overlay->shader.id].program;
-
-    overlay->uniform_tex = glGetUniformLocation(program, "Texture");
-    overlay->uniform_proj = glGetUniformLocation(program, "ProjMtx");
-    overlay->uniform_sdf = glGetUniformLocation(program, "u_SDF");
 
     glGenBuffers(1, &overlay->vbo);
     glGenBuffers(1, &overlay->ebo);
@@ -59,18 +54,19 @@ void OpenGL_OverlayShutdown(Renderer* r)
 
 
 
-// Begins the overlay state in the OpenGL context
-static void OpenGL_BeginOverlayState(OpenGL_Backend* internal, uint32_t width, uint32_t height)
+// Builds the overlay orthographic projection and sets pipeline state
+static void OpenGL_BeginOverlayState(OpenGL_Backend* internal, uint32_t width, uint32_t height, Matrix4* out_ortho)
 {
     GL_OverlayPipeline* overlay = &internal->overlay;
-    GLfloat ortho[4][4] = {
-        {2.0f, 0.0f, 0.0f, 0.0f},
-        {0.0f,-2.0f, 0.0f, 0.0f},
-        {0.0f, 0.0f,-1.0f, 0.0f},
-        {-1.0f,1.0f, 0.0f, 1.0f},
+    Matrix4 ortho = {
+        .m00 = 2.0f / (float)width,
+        .m11 = -2.0f / (float)height,
+        .m22 = -1.0f,
+        .m03 = -1.0f,
+        .m13 = 1.0f,
+        .m33 = 1.0f
     };
-    ortho[0][0] /= (GLfloat)width;
-    ortho[1][1] /= (GLfloat)height;
+    *out_ortho = ortho;
 
     glEnable(GL_BLEND);
     glBlendEquation(GL_FUNC_ADD);
@@ -78,11 +74,9 @@ static void OpenGL_BeginOverlayState(OpenGL_Backend* internal, uint32_t width, u
     glDisable(GL_CULL_FACE);
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_SCISSOR_TEST);
-    glActiveTexture(GL_TEXTURE0);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_ALBEDO);
 
     glUseProgram(internal->shader_pool[overlay->shader.id].program);
-    glUniform1i(overlay->uniform_tex, 0);
-    glUniformMatrix4fv(overlay->uniform_proj, 1, GL_FALSE, &ortho[0][0]);
 
     glBindVertexArray(overlay->vao);
     glBindBuffer(GL_ARRAY_BUFFER, overlay->vbo);
@@ -114,10 +108,15 @@ void OpenGL_DrawOverlay(Renderer* r, const OverlayDrawList* list, uint32_t width
         return;
 
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
-    OpenGL_BeginOverlayState(internal, width, height);
+    Matrix4 ortho;
+    OpenGL_BeginOverlayState(internal, width, height, &ortho);
 
     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(list->vertex_count * sizeof(OverlayVertex)), list->vertices, GL_STREAM_DRAW);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(list->index_count * sizeof(uint16_t)), list->indices, GL_STREAM_DRAW);
+
+    GLSL_OverlayPassBlock pass_block = {0};
+    pass_block.proj = ortho;
+    int32_t last_sdf = -1;
 
     for (uint32_t i = 0; i < list->command_count; i++)
     {
@@ -129,7 +128,13 @@ void OpenGL_DrawOverlay(Renderer* r, const OverlayDrawList* list, uint32_t width
         if (command->texture.id != 0 && command->texture.id < MAX_RESOURCES && internal->texture_pool[command->texture.id].active)
             texture = internal->texture_pool[command->texture.id].id;
         glBindTexture(GL_TEXTURE_2D, texture);
-        glUniform1i(internal->overlay.uniform_sdf, (command->flags & OVERLAY_CMD_SDF) ? 1 : 0);
+        int32_t sdf = (command->flags & OVERLAY_CMD_SDF) ? 1 : 0;
+        if (sdf != last_sdf)
+        {
+            pass_block.params[0] = sdf;
+            OpenGL_UploadUBO(internal, OPENGL_UBO_PASS, &pass_block, sizeof(pass_block));
+            last_sdf = sdf;
+        }
 
         float clip_x = command->clip_w > 0.0f ? command->clip_x : 0.0f;
         float clip_y = command->clip_h > 0.0f ? command->clip_y : 0.0f;
