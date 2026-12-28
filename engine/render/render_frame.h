@@ -83,7 +83,6 @@ typedef struct RenderFrame
     Matrix4** bone_chunks;
     const Matrix4** bone_source_keys;
     uint32_t bone_slot_count;
-    uint32_t bone_chunk_count;
     uint32_t bone_chunk_capacity;
     
     // Dynamically backed, slot-owned view list (reused across frames)
@@ -118,9 +117,6 @@ void RenderFrame_Reset(RenderFrame* frame);
 
 // Releases all dynamically allocated buffers owned by the frame and zeroes the struct
 void RenderFrame_Free(RenderFrame* frame);
-
-// Ensures space for at least min_capacity render items
-bool RenderFrame_ReserveItems(RenderFrame* frame, uint32_t min_capacity);
 
 // Appends a render item to the frame, growing the backing buffer if needed
 bool RenderFrame_PushItem(RenderFrame* frame, const RenderItem* item);

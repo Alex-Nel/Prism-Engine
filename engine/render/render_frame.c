@@ -76,7 +76,7 @@ void RenderFrame_Free(RenderFrame* frame)
 
 
 // Ensures space for at least min_capacity render items
-bool RenderFrame_ReserveItems(RenderFrame* frame, uint32_t min_capacity)
+static bool RenderFrame_ReserveItems(RenderFrame* frame, uint32_t min_capacity)
 {
     if (!frame)
         return false;
@@ -196,9 +196,6 @@ Matrix4* RenderFrame_CopyBones(RenderFrame* frame, const Matrix4* source_bones)
 
         if (!frame->bone_chunks[chunk])
             return NULL;
-        
-        if (chunk + 1 > frame->bone_chunk_count)
-            frame->bone_chunk_count = chunk + 1;
     }
 
     Matrix4* dst = frame->bone_chunks[chunk] + (offset * MAX_BONES);

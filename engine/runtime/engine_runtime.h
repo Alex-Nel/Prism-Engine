@@ -199,9 +199,6 @@ void Engine_GatherReflectionProbes(PrismEngine* engine, Scene* scene, RenderLigh
 // Applies capture results from a completed render frame back into the scene.
 void Engine_ApplyFrameResults(PrismEngine* engine, Scene* scene, const RenderFrameResult* result);
 
-// Applies capture results from the last DrawWorld back into the scene.
-void Engine_ApplyReflectionProbeResults(PrismEngine* engine, Scene* scene);
-
 // Gathers all the cameras in a scene and sorts them
 uint32_t Engine_GatherAndSortCameras(PrismEngine* engine, Scene* scene, ActiveCamera* active_cameras);
 

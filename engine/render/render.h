@@ -108,8 +108,6 @@ typedef struct Renderer
     // --- Lifecycle ---
     
     void (*Shutdown)(Renderer* r);
-    void (*Resize)(Renderer* r, uint32_t width, uint32_t height);
-    void (*Present)(Renderer* r);
     void (*SetVSync)(Renderer* r, bool enabled);
     bool (*MakeCurrent)(Renderer* r);     // May be NULL
     void (*ReleaseCurrent)(Renderer* r);  // May be NULL
@@ -146,14 +144,6 @@ typedef struct Renderer
 
     void (*DrawWorld)(Renderer* r, const RenderWorld* world);
     void (*DrawFrame)(Renderer* r, const RenderFrame* frame, RenderFrameResult* out_result);
-    uint32_t (*GetProbeResults)(Renderer* r, RenderProbeResult* out, uint32_t max_count);
-    void (*GetStats)(Renderer* r, RenderStats* out);
-
-
-
-    // --- Overlay Rendering ---
-
-    void (*DrawOverlay)(Renderer* r, const OverlayDrawList* list, uint32_t width, uint32_t height);
 
 
 
@@ -199,19 +189,6 @@ static inline void Render_Shutdown(Renderer* r)
 {
     if (r && r->Shutdown)
         r->Shutdown(r);
-}
-
-// Resizes backend targets (G-buffer, SSAO, lighting). Call on window resize.
-static inline void Render_Resize(Renderer* r, uint32_t width, uint32_t height)
-{
-    if (r && r->Resize)
-        r->Resize(r, width, height);
-}
-
-static inline void Render_Present(Renderer* r)
-{
-    if (r && r->Present)
-        r->Present(r);
 }
 
 static inline void Render_SetVSync(Renderer* r, bool enabled)
@@ -473,42 +450,6 @@ static inline void Render_DrawFrame(Renderer* r, const RenderFrame* frame, Rende
 {
     if (r && r->DrawFrame && frame)
         r->DrawFrame(r, frame, out_result);
-}
-
-// Copies probe capture results from the last DrawWorld. If out is NULL, returns the available count.
-static inline uint32_t Render_GetProbeResults(Renderer* r, RenderProbeResult* out, uint32_t max_count)
-{
-    if (r && r->GetProbeResults)
-        return r->GetProbeResults(r, out, max_count);
-    return 0;
-}
-
-// Copies renderer counters and the latest asynchronously resolved GPU timings
-static inline void Render_GetStats(Renderer* r, RenderStats* out)
-{
-    if (!out)
-        return;
-    
-    memset(out, 0, sizeof(*out));
-    
-    if (r && r->GetStats)
-        r->GetStats(r, out);
-}
-
-
-
-
-
-
-
-
-
-
-// Renders any Overlay
-static inline void Render_DrawOverlay(Renderer* r, const OverlayDrawList* list, uint32_t width, uint32_t height)
-{
-    if (r && r->DrawOverlay)
-        r->DrawOverlay(r, list, width, height);
 }
 
 

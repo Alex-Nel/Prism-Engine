@@ -480,8 +480,6 @@ Renderer* OpenGL_Init(const RenderInitDesc* desc)
 
     r->api = GRAPHICS_API_OPENGL;
     r->Shutdown = OpenGL_Shutdown;
-    r->Resize = OpenGL_Resize;
-    r->Present = OpenGL_Present;
     r->SetVSync = OpenGL_SetVSync;
     r->MakeCurrent = OpenGL_MakeCurrent;
     r->ReleaseCurrent = OpenGL_ReleaseCurrent;
@@ -510,14 +508,10 @@ Renderer* OpenGL_Init(const RenderInitDesc* desc)
 
     r->DrawWorld = OpenGL_DrawWorld;
     r->DrawFrame = OpenGL_DrawFrame;
-    r->GetProbeResults = OpenGL_GetProbeResults;
-    r->GetStats = OpenGL_GetStats;
 
     r->SetSettings = OpenGL_SetSettings;
     r->GetSettings = OpenGL_GetSettings;
 
-    r->DrawOverlay = OpenGL_DrawOverlay;
-    
     return r;
 }
 

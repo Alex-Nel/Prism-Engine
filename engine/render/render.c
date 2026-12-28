@@ -5,7 +5,7 @@
 
 
 
-// Forward declerations of backend specific initialization functions
+// Forward declarations of backend specific initialization functions
 extern Renderer* Headless_Init();
 extern Renderer* OpenGL_Init(const RenderInitDesc* desc);
 // extern Renderer* Vulkan_Init(const RenderInitDesc* desc);

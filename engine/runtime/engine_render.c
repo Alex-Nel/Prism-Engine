@@ -234,35 +234,6 @@ void Engine_ApplyFrameResults(PrismEngine* engine, Scene* scene, const RenderFra
 
 
 
-// Applies reflection probe capture results from the last DrawWorld back to the components
-void Engine_ApplyReflectionProbeResults(PrismEngine* engine, Scene* scene)
-{
-    if (!engine || !engine->renderer || !scene)
-        return;
-
-    RenderProbeResult results[ENGINE_MAX_GATHER_PROBES];
-    uint32_t probe_count = Render_GetProbeResults(engine->renderer, results, ENGINE_MAX_GATHER_PROBES);
-
-    RenderFrameResult temp = {0};
-    temp.probe_result_count = probe_count;
-
-    for (uint32_t i = 0; i < probe_count; i++)
-    {
-        temp.probe_results[i] = results[i];
-    }
-
-    Engine_ApplyFrameResults(engine, scene, &temp);
-}
-
-
-
-
-
-
-
-
-
-
 // Gathers and sorts all cameras in a scene
 uint32_t Engine_GatherAndSortCameras(PrismEngine* engine, Scene* scene, ActiveCamera* active_cameras)
 {

@@ -23,8 +23,6 @@ static void Headless_Shutdown(Renderer* r)
     free(r); 
 }
 
-static void Headless_Resize(Renderer* r, uint32_t w, uint32_t h) {}
-
 static void Headless_SetSettings(Renderer* r, const RendererSettings* settings)
 {
     if (!r || !r->backend_internal_data || !settings)
@@ -76,12 +74,6 @@ static void Headless_DrawFrame(Renderer* r, const RenderFrame* frame, RenderFram
     if (frame)
         out_result->frame_id = frame->frame_id;
 }
-static uint32_t Headless_GetProbeResults(Renderer* r, RenderProbeResult* out, uint32_t max_count) { return 0; }
-static void Headless_GetStats(Renderer* r, RenderStats* out) { if (out) memset(out, 0, sizeof(*out)); }
-static void Headless_DrawOverlay(Renderer* r, const OverlayDrawList* list, uint32_t width, uint32_t height) { (void)r; (void)list; (void)width; (void)height; }
-
-
-static void Headless_Present(Renderer* r) {}
 static void Headless_SetVSync(Renderer* r, bool enabled) {}
 
 
@@ -175,8 +167,6 @@ Renderer* Headless_Init()
 
     // Map all the dummy functions
     r->Shutdown = Headless_Shutdown;
-    r->Resize = Headless_Resize;
-    r->Present = Headless_Present;
     r->SetVSync = Headless_SetVSync;
     
     r->CreateMesh = Headless_CreateMesh;
@@ -195,13 +185,9 @@ Renderer* Headless_Init()
 
     r->DrawWorld = Headless_DrawWorld;
     r->DrawFrame = Headless_DrawFrame;
-    r->GetProbeResults = Headless_GetProbeResults;
-    r->GetStats = Headless_GetStats;
 
     r->SetSettings = Headless_SetSettings;
     r->GetSettings = Headless_GetSettings;
-
-    r->DrawOverlay = Headless_DrawOverlay;
 
     return r;
 }

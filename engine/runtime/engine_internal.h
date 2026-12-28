@@ -23,4 +23,16 @@ void Engine_RenderLogCallback(void* user_data, RenderLogLevel level, const char*
 
 
 
+// Function pointer for waking up a render proxy
+typedef void (*EngineRenderProxyWakeFunction)(void* user_data);
+
+// Internal helpers shared between engine_render_proxy.c and engine_render_thread.c
+void EngineRenderProxy_SetWake(Renderer* proxy, EngineRenderProxyWakeFunction wake, void* wake_user_data);
+void EngineRenderProxy_SetOwner(Renderer* proxy, uint64_t thread_id);
+bool EngineRenderProxy_ProcessPending(Renderer* proxy);
+void EngineRenderProxy_SignalStopping(Renderer* proxy);
+void EngineRenderProxy_Destroy(Renderer* proxy);
+
+
+
 #endif // ENGINE_INTERNAL_H
