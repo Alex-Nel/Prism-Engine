@@ -2,18 +2,20 @@
 
 in vec4 FragPos;
 
-uniform vec3 u_LightPos;
-uniform float u_FarPlane;
+layout (std140) uniform PassBlock
+{
+    vec4 u_LightPosFar; // xyz = lightPos, w = farPlane
+};
 
 
 
 void main()
 {
     // We calculate the physical 3D distance between the pixel and the light
-    float lightDistance = length(FragPos.xyz - u_LightPos);
+    float lightDistance = length(FragPos.xyz - u_LightPosFar.xyz);
     
     // Map it to a linear [0.0, 1.0] range
-    lightDistance = lightDistance / u_FarPlane;
+    lightDistance = lightDistance / u_LightPosFar.w;
     
     // Write this linear depth directly into the depth map
     gl_FragDepth = lightDistance;

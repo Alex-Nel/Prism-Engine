@@ -912,12 +912,22 @@ void OpenGL_BindShaderSlots(GLuint program)
             glUniformBlockBinding(program, idx, k_ubos[i].slot);
     }
 
-    // Bind only samplers for passes migrated to standardized slots (expanded in Milestones 4.2b-d)
+    // Bind standardized samplers (deferred/forward override unmigrated ones for now)
     static const struct { const char* name; GLint slot; } k_samplers[] = {
-        { "Texture",            OPENGL_TEX_SLOT_ALBEDO },
-        { "u_Skybox",           OPENGL_TEX_SLOT_ALBEDO },
-        { "equirectangularMap", OPENGL_TEX_SLOT_ALBEDO },
-        { "environmentMap",     OPENGL_TEX_SLOT_ALBEDO }
+        { "Texture",                OPENGL_TEX_SLOT_ALBEDO    },
+        { "u_Skybox",               OPENGL_TEX_SLOT_ALBEDO    },
+        { "equirectangularMap",     OPENGL_TEX_SLOT_ALBEDO    },
+        { "environmentMap",         OPENGL_TEX_SLOT_ALBEDO    },
+        { "ssaoInput",              OPENGL_TEX_SLOT_ALBEDO    },
+        { "u_Material.albedoMap",   OPENGL_TEX_SLOT_ALBEDO    },
+        { "u_Material.normalMap",   OPENGL_TEX_SLOT_NORMAL    },
+        { "u_Material.metallicMap", OPENGL_TEX_SLOT_METALLIC  },
+        { "u_Material.roughnessMap",OPENGL_TEX_SLOT_ROUGHNESS },
+        { "u_Material.aoMap",       OPENGL_TEX_SLOT_AO        },
+        { "gPosition",              OPENGL_TEX_SLOT_NORMAL    },
+        { "gNormal",                OPENGL_TEX_SLOT_METALLIC  },
+        { "gAlbedoSpec",            OPENGL_TEX_SLOT_ROUGHNESS },
+        { "texNoise",               OPENGL_TEX_SLOT_AO        }
     };
 
     GLint prev_program = 0;

@@ -6,14 +6,22 @@ uniform sampler2D gPosition;
 uniform sampler2D gNormal;
 uniform sampler2D texNoise;
 
-uniform vec3 samples[64];
-uniform int kernelSize = 16;  // Default to 16, can be lowered for performance
-uniform float radius = 0.15;  // How far the occlusion hemisphere reaches
-uniform float bias = 0.025;   // Prevents self-shadowing acne on flat surfaces
+layout (std140) uniform FrameBlock
+{
+    mat4 u_View;
+    mat4 u_Projection;
+    vec4 u_ViewPosGamma;
+    vec4 u_ScreenTone;
+    vec4 u_Ambient;
+    ivec4 u_DebugParams;
+};
 
-uniform mat4 projection;      // To project the samples back to the screen
-uniform mat4 view;
-uniform vec2 noiseScale;      // ScreenRes / NoiseTextureRes (e.g. 1920/4.0, 1080/4.0)
+layout (std140) uniform PassBlock
+{
+    vec4 u_Samples[16];
+    vec4 u_SSAOParams; // x = radius, y = bias, zw = noiseScale
+    ivec4 u_SSAOCounts; // x = kernelSize
+};
 
 
 
@@ -39,8 +47,8 @@ void main()
     
     vec3 worldPos = texture(gPosition, TexCoords).xyz;
 
-    vec3 fragPos = (view * vec4(worldPos, 1.0)).xyz;
-    vec3 normal = normalize(mat3(view) * worldNormal);
+    vec3 fragPos = (u_View * vec4(worldPos, 1.0)).xyz;
+    vec3 normal = normalize(mat3(u_View) * worldNormal);
 
     float noiseAngle = InterleavedGradientNoise(gl_FragCoord.xy) * 6.28318530718;
     vec3 randomVec = normalize(vec3(cos(noiseAngle), sin(noiseAngle), 0.0));
@@ -50,16 +58,20 @@ void main()
     vec3 bitangent = cross(normal, tangent);
     mat3 TBN = mat3(tangent, bitangent, normal);
 
+    int kernelSize = u_SSAOCounts.x;
+    float radius = u_SSAOParams.x;
+    float bias = u_SSAOParams.y;
+
     float occlusion = 0.0;
     for(int i = 0; i < kernelSize; ++i)
     {
         // Get sample position in View Space
-        vec3 samplePos = TBN * samples[i]; 
+        vec3 samplePos = TBN * u_Samples[i].xyz;
         samplePos = fragPos + samplePos * radius; 
 
         // Project sample position to screen space to look up the depth
         vec4 offset = vec4(samplePos, 1.0);
-        offset = projection * offset;
+        offset = u_Projection * offset;
         offset.xyz /= offset.w;
         offset.xyz = offset.xyz * 0.5 + 0.5;
 
@@ -67,7 +79,7 @@ void main()
         vec3 sampleWorldPos = texture(gPosition, offset.xy).xyz;
 
         // Get depth of the geometry at this screen coordinate
-        float sampleDepth = (view * vec4(sampleWorldPos, 1.0)).z;
+        float sampleDepth = (u_View * vec4(sampleWorldPos, 1.0)).z;
 
         float distance = abs(fragPos.z - sampleDepth);
         float rangeCheck = smoothstep(radius, radius * 0.5, distance);

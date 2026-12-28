@@ -8,8 +8,19 @@ layout (location = 4) in ivec4 aBoneIds;
 layout (location = 5) in vec4 aWeights;
 
 const int MAX_BONES = 128;
-uniform mat4 u_BoneMatrices[MAX_BONES];
-uniform mat4 u_Model;
+layout (std140) uniform DrawBlock
+{
+    mat4 u_Model;
+    mat4 u_LightSpaceMatrix;
+    vec4 u_DrawFlags;
+};
+
+layout (std140) uniform SkinBlock
+{
+    mat4 u_BoneMatrices[MAX_BONES];
+};
+
+out vec4 FragPos;
 
 
 
@@ -29,6 +40,7 @@ void main()
     if (!hasBones)
         totalPosition = vec4(aPos, 1.0);
     
-    // Output world space position directly to the Geometry Shader
-    gl_Position = u_Model * totalPosition; 
+    vec4 worldPos = u_Model * totalPosition;
+    FragPos = worldPos;
+    gl_Position = u_LightSpaceMatrix * worldPos;
 }

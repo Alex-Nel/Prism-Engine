@@ -2,9 +2,12 @@
 
 layout (location = 0) in vec3 aPos;
 
-// Add bones here if you want Skinned Meshes to cast shadows!
-uniform mat4 u_Model;
-uniform mat4 u_LightSpaceMatrix;
+layout (std140) uniform DrawBlock
+{
+    mat4 u_Model;
+    mat4 u_LightSpaceMatrix;
+    vec4 u_DrawFlags;
+};
 
 void main()
 {

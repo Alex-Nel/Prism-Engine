@@ -691,12 +691,120 @@ void OpenGL_UploadShadowUniforms(OpenGL_Backend* internal, GLuint program, const
 
 
 
+// Uploads standardized FrameBlock UBO (slot 0) from current render state
+static void OpenGL_UploadFrameUBO(OpenGL_Backend* internal, uint32_t width, uint32_t height)
+{
+    const RenderState* s = &internal->state;
+    GLSL_FrameBlock frame_block = {
+        .view = s->view_matrix,
+        .projection = OpenGL_ProjectionToGL(s->projection_matrix),
+        .view_pos_gamma = { s->camera_pos.x, s->camera_pos.y, s->camera_pos.z, s->settings.gamma },
+        .screen_tone = {
+            (float)width,
+            (float)height,
+            s->settings.exposure > 0.001f ? s->settings.exposure : 1.0f,
+            s->settings.enable_ssao ? 1.0f : 0.0f
+        },
+        .ambient = { s->global_ambient_color.r, s->global_ambient_color.g, s->global_ambient_color.b, s->global_ambient_illumination },
+        .debug_params = { 0, 0, 0, 0 }
+    };
+    OpenGL_UploadUBO(internal, OPENGL_UBO_FRAME, &frame_block, sizeof(frame_block));
+}
+
+
+
+
+
+// Uploads standardized SkinBlock UBO (slot 4) with identity fallback for static draws
+static void OpenGL_UploadSkinUBO(OpenGL_Backend* internal, const Matrix4* bone_matrices, bool is_skinned)
+{
+    if (bone_matrices && is_skinned)
+    {
+        OpenGL_UploadUBO(internal, OPENGL_UBO_SKIN, bone_matrices, sizeof(Matrix4) * MAX_BONES);
+        return;
+    }
+
+    static Matrix4 identity_bones[MAX_BONES];
+    static bool initialized = false;
+
+    if (!initialized)
+    {
+        for (int b = 0; b < MAX_BONES; b++)
+            identity_bones[b] = Matrix4Identity();
+        initialized = true;
+    }
+    
+    OpenGL_UploadUBO(internal, OPENGL_UBO_SKIN, identity_bones, sizeof(identity_bones));
+}
+
+
+
+
+
+
+// Uploads MaterialBlock UBO (slot 2) and binds material textures to standardized slots 0..4
+static void OpenGL_ApplyGBufferMaterial(OpenGL_Backend* internal, MaterialHandle handle, Color instance_color, bool bind_textures)
+{
+    const GLMaterial* mat = OpenGL_GetMaterial(internal, handle);
+    TextureHandle albedo = {0};
+    TextureHandle normal = {0};
+    TextureHandle metallic = {0};
+    TextureHandle roughness = {0};
+    TextureHandle ao = {0};
+    float metallic_factor = 0.0f;
+    float roughness_factor = 0.5f;
+
+    if (mat)
+    {
+        albedo = mat->albedo;
+        normal = mat->normal;
+        metallic = mat->metallic;
+        roughness = mat->roughness;
+        ao = mat->ao;
+        metallic_factor = mat->properties.metallic_factor;
+        roughness_factor = mat->properties.roughness_factor;
+    }
+
+    bool valid_normal = OpenGL_TextureValid(internal, normal);
+    bool valid_metallic = OpenGL_TextureValid(internal, metallic);
+    bool valid_roughness = OpenGL_TextureValid(internal, roughness);
+    bool valid_ao = OpenGL_TextureValid(internal, ao);
+
+    if (bind_textures)
+    {
+        bool valid_albedo = OpenGL_TextureValid(internal, albedo);
+        glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_ALBEDO);
+        glBindTexture(GL_TEXTURE_2D, valid_albedo ? internal->texture_pool[albedo.id].id : internal->texture_pool[1].id);
+        glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_NORMAL);
+        glBindTexture(GL_TEXTURE_2D, valid_normal ? internal->texture_pool[normal.id].id : internal->texture_pool[2].id);
+        glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_METALLIC);
+        glBindTexture(GL_TEXTURE_2D, valid_metallic ? internal->texture_pool[metallic.id].id : internal->texture_pool[3].id);
+        glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_ROUGHNESS);
+        glBindTexture(GL_TEXTURE_2D, valid_roughness ? internal->texture_pool[roughness.id].id : internal->texture_pool[1].id);
+        glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_AO);
+        glBindTexture(GL_TEXTURE_2D, valid_ao ? internal->texture_pool[ao.id].id : internal->texture_pool[1].id);
+    }
+
+    GLSL_MaterialBlock mat_block = {
+        .albedo_tint = { instance_color.r, instance_color.g, instance_color.b, instance_color.a },
+        .factors = { metallic_factor, roughness_factor, 0.0f, 0.0f },
+        .tex_flags = { valid_normal ? 1 : 0, valid_metallic ? 1 : 0, valid_roughness ? 1 : 0, valid_ao ? 1 : 0 }
+    };
+
+    OpenGL_UploadUBO(internal, OPENGL_UBO_MATERIAL, &mat_block, sizeof(mat_block));
+}
+
+
+
+
+
 // Draws the queued shadow casters with a specific light-space matrix.
 void OpenGL_DrawShadowQueue(OpenGL_Backend* internal, const Matrix4* light_space_matrix)
 {
     uint32_t current_shader = 0;
     uint32_t current_mesh = UINT32_MAX;
     Frustum light_frustum = Frustum_ExtractFromMatrix(*light_space_matrix);
+    Matrix4 gl_light_space = OpenGL_ProjectionToGL(*light_space_matrix);
 
     for (uint32_t i = 0; i < internal->command_count; i++)
     {
@@ -712,47 +820,27 @@ void OpenGL_DrawShadowQueue(OpenGL_Backend* internal, const Matrix4* light_space
             continue;
 
         GLMesh* gl_mesh = &internal->mesh_pool[cmd->mesh.id];
+        bool is_skinned = cmd->bone_matrices != NULL && gl_mesh->is_skinned;
 
         // Dynamically select the internal shadow shader based on skeleton presence and skinned mesh format
-        ShaderHandle target_shader = (cmd->bone_matrices != NULL && gl_mesh->is_skinned) ? internal->shadow.skinned_shader : internal->shadow.static_shader;
+        ShaderHandle target_shader = is_skinned ? internal->shadow.skinned_shader : internal->shadow.static_shader;
         GLShader* gl_shader = &internal->shader_pool[target_shader.id];
 
         if (current_shader != target_shader.id)
         {
             glUseProgram(gl_shader->program);
             current_shader = target_shader.id;
-
-            GLint light_space_loc = OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_LightSpaceMatrix");
-            if (light_space_loc != -1)
-            {
-                Matrix4 gl_light_space = OpenGL_ProjectionToGL(*light_space_matrix);
-                glUniformMatrix4fv(light_space_loc, 1, GL_FALSE, (float*)&gl_light_space);
-            }
         }
 
-        GLint model_loc = OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_Model");
-        if (model_loc != -1)
-            glUniformMatrix4fv(model_loc, 1, GL_FALSE, (float*)&cmd->transform);
+        GLSL_DrawBlock draw_block = {
+            .model = cmd->transform,
+            .light_space_matrix = gl_light_space,
+            .flags = { 0.0f, 0.0f, 0.0f, 0.0f }
+        };
+        OpenGL_UploadUBO(internal, OPENGL_UBO_DRAW, &draw_block, sizeof(draw_block));
 
-        GLint bone_loc = OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_BoneMatrices");
-        if (bone_loc != -1)
-        {
-            if (cmd->bone_matrices != NULL && gl_mesh->is_skinned)
-            {
-                glUniformMatrix4fv(bone_loc, MAX_BONES, GL_FALSE, (float*)cmd->bone_matrices);
-            }
-            else
-            {
-                static Matrix4 identity_bones[MAX_BONES];
-                static bool initialized = false;
-                if (!initialized)
-                {
-                    for (int b = 0; b < MAX_BONES; b++) identity_bones[b] = Matrix4Identity();
-                    initialized = true;
-                }
-                glUniformMatrix4fv(bone_loc, MAX_BONES, GL_FALSE, (float*)identity_bones);
-            }
-        }
+        if (is_skinned)
+            OpenGL_UploadSkinUBO(internal, cmd->bone_matrices, true);
 
         if (current_mesh != cmd->mesh.id)
         {
@@ -928,10 +1016,6 @@ void OpenGL_ExecuteShadowPass(OpenGL_Backend* internal)
             current_point_shader = 0;
             current_point_mesh = UINT32_MAX;
 
-            // glFramebufferTexture allows the Geometry shader to route to the 6 faces via gl_Layer
-            glFramebufferTexture(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, internal->shadow.pointDepthMaps[shadow_point_index], 0);
-            glClear(GL_DEPTH_BUFFER_BIT);
-
             // 90 Degree FOV forms a perfect box. Aspect ratio is 1.0f.
             float fov_rad = 90.0f * (3.14159265359f / 180.0f);
             Matrix4 shadowProj = OpenGL_ProjectionToGL(Matrix4Perspective(fov_rad, 1.0f, 0.1f, 100.0f)); // Adjust 100.0f to max distance
@@ -948,95 +1032,79 @@ void OpenGL_ExecuteShadowPass(OpenGL_Backend* internal)
 
             float light_radius = OpenGL_LocalLightRadius(pl->color, pl->intensity, pl->constant, pl->linear, pl->quadratic);
 
+            GLSL_PointShadowPassBlock pt_pass = {
+                .light_pos_far = { pos.x, pos.y, pos.z, 100.0f }
+            };
+            OpenGL_UploadUBO(internal, OPENGL_UBO_PASS, &pt_pass, sizeof(pt_pass));
 
-            // Draw the queue using our specialized point_shader
-            for (uint32_t c = 0; c < internal->command_count; c++)
+
+            // Render 6 standard depth passes
+            for (int face = 0; face < 6; face++)
             {
-                RenderItem* cmd = &internal->command_queue[c];
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, internal->shadow.pointDepthMaps[shadow_point_index], 0);
+                glClear(GL_DEPTH_BUFFER_BIT);
 
-                if (cmd->mesh.id == 0 || cmd->mesh.id >= MAX_RESOURCES || !internal->mesh_pool[cmd->mesh.id].active)
-                    continue;
-
-                if ((cmd->flags & RENDER_ITEM_CAST_SHADOWS) == 0)
-                    continue;
-
-                // Extract Position from transform Matrix
-                Vector3 mesh_center = {
-                    cmd->transform.m03,
-                    cmd->transform.m13,
-                    cmd->transform.m23
-                };
-
-                 // Extract Max Scale by checking the magnitude of the X, Y, and Z axis vectors
-                float scale_x = sqrtf(cmd->transform.m00*cmd->transform.m00 + cmd->transform.m10*cmd->transform.m10 + cmd->transform.m20*cmd->transform.m20);
-                float scale_y = sqrtf(cmd->transform.m01*cmd->transform.m01 + cmd->transform.m11*cmd->transform.m11 + cmd->transform.m21*cmd->transform.m21);
-                float scale_z = sqrtf(cmd->transform.m02*cmd->transform.m02 + cmd->transform.m12*cmd->transform.m12 + cmd->transform.m22*cmd->transform.m22);
-                float max_scale = fmaxf(scale_x, fmaxf(scale_y, scale_z));
-
-                // Calculate final world-space radius
-                float world_bounding_radius = internal->mesh_pool[cmd->mesh.id].bounding_radius * max_scale;
-
-                // Calculate Distance
-                float dx = mesh_center.x - pos.x;
-                float dy = mesh_center.y - pos.y;
-                float dz = mesh_center.z - pos.z;
-                float dist = sqrtf(dx*dx + dy*dy + dz*dz);
-
-                // If the mesh is outside the light's reach, skip the Geometry Shader entirely
-                if (dist > (light_radius + world_bounding_radius))
-                    continue;
-
-                ShaderHandle target_shader = internal->shadow.point_static_shader;
-                if (cmd->bone_matrices != NULL && internal->mesh_pool[cmd->mesh.id].is_skinned)
-                    target_shader = internal->shadow.point_skinned_shader;
-
-
-                // If we swap shaders, we must re-upload the global light uniforms
-                if (current_point_shader != target_shader.id)
+                for (uint32_t c = 0; c < internal->command_count; c++)
                 {
-                    GLuint pt_prog = internal->shader_pool[target_shader.id].program;
-                    glUseProgram(pt_prog);
-                    current_point_shader = target_shader.id;
+                    RenderItem* cmd = &internal->command_queue[c];
 
-                    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, pt_prog, "u_ShadowMatrices"), 6, GL_FALSE, (float*)shadowTransforms);
-                    glUniform3fv(OpenGL_GetCachedUniformLocation(internal, pt_prog, "u_LightPos"), 1, (float*)&pos);
-                    glUniform1f(OpenGL_GetCachedUniformLocation(internal, pt_prog, "u_FarPlane"), 100.0f);
-                }
+                    if (cmd->mesh.id == 0 || cmd->mesh.id >= MAX_RESOURCES || !internal->mesh_pool[cmd->mesh.id].active)
+                        continue;
 
-                GLuint prog = internal->shader_pool[target_shader.id].program;
-                glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, prog, "u_Model"), 1, GL_FALSE, (float*)&cmd->transform);
+                    if ((cmd->flags & RENDER_ITEM_CAST_SHADOWS) == 0)
+                        continue;
 
-                GLint bone_loc = OpenGL_GetCachedUniformLocation(internal, prog, "u_BoneMatrices");
-                if (bone_loc != -1)
-                {
-                    if (cmd->bone_matrices != NULL && internal->mesh_pool[cmd->mesh.id].is_skinned)
+                    // Extract Position from transform Matrix
+                    Vector3 mesh_center = {
+                        cmd->transform.m03,
+                        cmd->transform.m13,
+                        cmd->transform.m23
+                    };
+
+                    float scale_x = sqrtf(cmd->transform.m00*cmd->transform.m00 + cmd->transform.m10*cmd->transform.m10 + cmd->transform.m20*cmd->transform.m20);
+                    float scale_y = sqrtf(cmd->transform.m01*cmd->transform.m01 + cmd->transform.m11*cmd->transform.m11 + cmd->transform.m21*cmd->transform.m21);
+                    float scale_z = sqrtf(cmd->transform.m02*cmd->transform.m02 + cmd->transform.m12*cmd->transform.m12 + cmd->transform.m22*cmd->transform.m22);
+                    float max_scale = fmaxf(scale_x, fmaxf(scale_y, scale_z));
+
+                    // Calculate final world-space radius
+                    float world_bounding_radius = internal->mesh_pool[cmd->mesh.id].bounding_radius * max_scale;
+
+                    // Calculate Distance
+                    float dx = mesh_center.x - pos.x;
+                    float dy = mesh_center.y - pos.y;
+                    float dz = mesh_center.z - pos.z;
+                    float dist = sqrtf(dx*dx + dy*dy + dz*dz);
+                    if (dist > (light_radius + world_bounding_radius))
+                        continue;
+
+                    bool is_skinned = cmd->bone_matrices != NULL && internal->mesh_pool[cmd->mesh.id].is_skinned;
+                    ShaderHandle target_shader = is_skinned ? internal->shadow.point_skinned_shader : internal->shadow.point_static_shader;
+
+                    if (current_point_shader != target_shader.id)
                     {
-                        glUniformMatrix4fv(bone_loc, MAX_BONES, GL_FALSE, (float*)cmd->bone_matrices);
+                        glUseProgram(internal->shader_pool[target_shader.id].program);
+                        current_point_shader = target_shader.id;
                     }
-                    else
+
+                    GLSL_DrawBlock draw_block = {
+                        .model = cmd->transform,
+                        .light_space_matrix = shadowTransforms[face],
+                        .flags = { 0.0f, 0.0f, 0.0f, 0.0f }
+                    };
+                    OpenGL_UploadUBO(internal, OPENGL_UBO_DRAW, &draw_block, sizeof(draw_block));
+
+
+                    if (is_skinned)
+                        OpenGL_UploadSkinUBO(internal, cmd->bone_matrices, true);
+
+                    if (current_point_mesh != cmd->mesh.id)
                     {
-                        static Matrix4 identity_bones[MAX_BONES];
-                        static bool initialized = false;
-
-                        if (!initialized)
-                        {
-                            for (int b = 0; b < MAX_BONES; b++)
-                                identity_bones[b] = Matrix4Identity();
-
-                            initialized = true;
-                        }
-                        
-                        glUniformMatrix4fv(bone_loc, MAX_BONES, GL_FALSE, (float*)identity_bones);
+                        glBindVertexArray(internal->mesh_pool[cmd->mesh.id].vao);
+                        current_point_mesh = cmd->mesh.id;
                     }
-                }
 
-                if (current_point_mesh != cmd->mesh.id)
-                {
-                    glBindVertexArray(internal->mesh_pool[cmd->mesh.id].vao);
-                    current_point_mesh = cmd->mesh.id;
+                    OpenGL_TrackedDrawElements(internal, GL_TRIANGLES, internal->mesh_pool[cmd->mesh.id].index_count, GL_UNSIGNED_INT, 0);
                 }
-
-                OpenGL_TrackedDrawElements(internal, GL_TRIANGLES, internal->mesh_pool[cmd->mesh.id].index_count, GL_UNSIGNED_INT, 0);
             }
 
             shadow_point_index++;
@@ -1259,6 +1327,8 @@ void ExecuteGBufferPass(OpenGL_Backend* internal, uint32_t opaque_count)
     uint32_t current_mesh = UINT32_MAX;
     Frustum camera_frustum = OpenGL_ExtractViewFrustum(&internal->state);
 
+    OpenGL_UploadFrameUBO(internal, internal->state.render_width, internal->state.render_height);
+
     for (uint32_t i = 0; i < opaque_count; i++)
     {
         RenderItem* cmd = &internal->command_queue[i];
@@ -1273,7 +1343,8 @@ void ExecuteGBufferPass(OpenGL_Backend* internal, uint32_t opaque_count)
             continue;
         }
 
-        ShaderHandle target_g_handle = (cmd->bone_matrices != NULL && internal->mesh_pool[cmd->mesh.id].is_skinned) ? internal->ssao.g_buffer_skinned_shader : internal->ssao.g_buffer_shader;
+        bool is_skinned = cmd->bone_matrices != NULL && internal->mesh_pool[cmd->mesh.id].is_skinned;
+        ShaderHandle target_g_handle = is_skinned ? internal->ssao.g_buffer_skinned_shader : internal->ssao.g_buffer_shader;
         GLShader* g_prog = &internal->shader_pool[target_g_handle.id];
 
         if (current_g_shader != target_g_handle.id)
@@ -1281,43 +1352,22 @@ void ExecuteGBufferPass(OpenGL_Backend* internal, uint32_t opaque_count)
             glUseProgram(g_prog->program);
             current_g_shader = target_g_handle.id;
             current_material = UINT32_MAX;
-
-            Matrix4 gl_proj = OpenGL_ProjectionToGL(internal->state.projection_matrix);
-            glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, g_prog->program, "u_View"), 1, GL_FALSE, (float*)&internal->state.view_matrix);
-            glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, g_prog->program, "u_Projection"), 1, GL_FALSE, (float*)&gl_proj);
-            OpenGL_UploadCommonUniforms(internal, g_prog->program, &internal->state);
         }
 
 
         bool material_changed = current_material != cmd->material.id;
-        OpenGL_ApplyMaterial(internal, g_prog->program, cmd->material, cmd->color, true, material_changed);
+        OpenGL_ApplyGBufferMaterial(internal, cmd->material, cmd->color, material_changed);
         current_material = cmd->material.id;
 
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, g_prog->program, "u_ReceiveShadows"), (cmd->flags & RENDER_ITEM_RECEIVE_SHADOWS) ? 1.0f : 0.0f);
+        GLSL_DrawBlock draw_block = {
+            .model = cmd->transform,
+            .light_space_matrix = Matrix4Identity(),
+            .flags = { (cmd->flags & RENDER_ITEM_RECEIVE_SHADOWS) ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f }
+        };
+        OpenGL_UploadUBO(internal, OPENGL_UBO_DRAW, &draw_block, sizeof(draw_block));
 
-        glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, g_prog->program, "u_Model"), 1, GL_FALSE, (float*)&cmd->transform);
-
-        GLint bone_loc = OpenGL_GetCachedUniformLocation(internal, g_prog->program, "u_BoneMatrices");
-        if (bone_loc != -1)
-        {
-            if (cmd->bone_matrices != NULL && internal->mesh_pool[cmd->mesh.id].is_skinned)
-            {
-                glUniformMatrix4fv(bone_loc, MAX_BONES, GL_FALSE, (float*)cmd->bone_matrices);
-            }
-            else
-            {
-                static Matrix4 identity_bones[MAX_BONES];
-                static bool initialized = false;
-                if (!initialized)
-                {
-                    for (int b = 0; b < MAX_BONES; b++)
-                        identity_bones[b] = Matrix4Identity();
-
-                    initialized = true;
-                }
-                glUniformMatrix4fv(bone_loc, MAX_BONES, GL_FALSE, (float*)identity_bones);
-            }
-        }
+        if (is_skinned)
+            OpenGL_UploadSkinUBO(internal, cmd->bone_matrices, true);
 
         GLMesh* gl_mesh = &internal->mesh_pool[cmd->mesh.id];
         if (current_mesh != cmd->mesh.id)
@@ -1678,17 +1728,28 @@ void ExecuteSSAOPass(OpenGL_Backend* internal)
     GLuint ssao_prog = internal->shader_pool[internal->ssao.ssao_shader.id].program;
     glUseProgram(ssao_prog);
 
-    Matrix4 gl_proj = OpenGL_ProjectionToGL(internal->state.projection_matrix);
-    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, ssao_prog, "projection"), 1, GL_FALSE, (float*)&gl_proj);
-    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, ssao_prog, "view"), 1, GL_FALSE, (float*)&internal->state.view_matrix);
-    glUniform1f(OpenGL_GetCachedUniformLocation(internal, ssao_prog, "radius"), 0.5f);
-    glUniform1f(OpenGL_GetCachedUniformLocation(internal, ssao_prog, "bias"), 0.025f);
+    OpenGL_UploadFrameUBO(internal, internal->state.render_width, internal->state.render_height);
 
-    glUniform2f(OpenGL_GetCachedUniformLocation(internal, ssao_prog, "noiseScale"), (float)internal->state.render_width / 4.0f, (float)internal->state.render_height / 4.0f);
+    GLSL_SSAOPassBlock ssao_block = {0};
+    for (int i = 0; i < 16; i++)
+    {
+        ssao_block.samples[i][0] = internal->ssao.kernel[i].x;
+        ssao_block.samples[i][1] = internal->ssao.kernel[i].y;
+        ssao_block.samples[i][2] = internal->ssao.kernel[i].z;
+    }
+    ssao_block.params[0] = 0.5f;  // radius
+    ssao_block.params[1] = 0.025f; // bias
+    ssao_block.params[2] = (float)internal->state.render_width / 4.0f;
+    ssao_block.params[3] = (float)internal->state.render_height / 4.0f;
+    ssao_block.counts[0] = 16;
+    OpenGL_UploadUBO(internal, OPENGL_UBO_PASS, &ssao_block, sizeof(ssao_block));
 
-    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, internal->ssao.gPosition); glUniform1i(OpenGL_GetCachedUniformLocation(internal, ssao_prog, "gPosition"), 0);
-    glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, internal->ssao.gNormal); glUniform1i(OpenGL_GetCachedUniformLocation(internal, ssao_prog, "gNormal"), 1);
-    glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, internal->ssao.noiseTexture); glUniform1i(OpenGL_GetCachedUniformLocation(internal, ssao_prog, "texNoise"), 2);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_NORMAL);
+    glBindTexture(GL_TEXTURE_2D, internal->ssao.gPosition);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_METALLIC);
+    glBindTexture(GL_TEXTURE_2D, internal->ssao.gNormal);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_AO);
+    glBindTexture(GL_TEXTURE_2D, internal->ssao.noiseTexture);
 
     glBindVertexArray(internal->quad_vao);
     OpenGL_TrackedDrawArrays(internal, GL_TRIANGLES, 0, 6);
@@ -1700,9 +1761,8 @@ void ExecuteSSAOPass(OpenGL_Backend* internal)
     GLuint blur_prog = internal->shader_pool[internal->ssao.blur_shader.id].program;
     glUseProgram(blur_prog);
 
-    glActiveTexture(GL_TEXTURE0);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_ALBEDO);
     glBindTexture(GL_TEXTURE_2D, internal->ssao.ssaoColorBuffer);
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, blur_prog, "ssaoInput"), 0);
 
     glBindVertexArray(internal->quad_vao);
     OpenGL_TrackedDrawArrays(internal, GL_TRIANGLES, 0, 6);

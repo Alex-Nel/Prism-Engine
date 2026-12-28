@@ -4,6 +4,7 @@
 
 
 #include "core/math_core.h"
+#include "core/mesh_core.h"
 #include <stdint.h>
 
 
@@ -49,7 +50,56 @@ typedef enum OpenGL_TexSlot
 
 
 
-// --- PassBlock structs (all bound to OPENGL_UBO_PASS) ---
+// --- Shared UBO blocks ---
+
+// Slot 0: per-view / per-frame data
+typedef struct GLSL_FrameBlock
+{
+    Matrix4 view;
+    Matrix4 projection;
+    float   view_pos_gamma[4]; // xyz = viewPos, w = gamma
+    float   screen_tone[4];    // xy = screenSize, z = exposure, w = enableSSAO (0.0 or 1.0)
+    float   ambient[4];        // xyz = globalAmbientColor, w = globalAmbientIllumination
+    int32_t debug_params[4];   // x = iblDebugMode
+} GLSL_FrameBlock;
+_Static_assert(sizeof(GLSL_FrameBlock) == 192, "GLSL_FrameBlock std140 size mismatch");
+
+
+
+// Slot 1: per-draw transform & flags
+typedef struct GLSL_DrawBlock
+{
+    Matrix4 model;
+    Matrix4 light_space_matrix;
+    float   flags[4]; // x = receiveShadows, y = unlit, z = sdfAlpha, w = captureLinearRadiance
+} GLSL_DrawBlock;
+_Static_assert(sizeof(GLSL_DrawBlock) == 144, "GLSL_DrawBlock std140 size mismatch");
+
+
+
+// Slot 2: per-material parameters
+typedef struct GLSL_MaterialBlock
+{
+    float   albedo_tint[4]; // rgb = tint, a = tintAlpha
+    float   factors[4];     // x = metallicFactor, y = roughnessFactor
+    int32_t tex_flags[4];   // x = hasNormal, y = hasMetallic, z = hasRoughness, w = hasAO
+} GLSL_MaterialBlock;
+_Static_assert(sizeof(GLSL_MaterialBlock) == 48, "GLSL_MaterialBlock std140 size mismatch");
+
+
+
+// Slot 4: per-skinned-draw bone palette (kept separate from DrawBlock so static draws skip 8 KiB)
+typedef struct GLSL_SkinBlock
+{
+    Matrix4 bone_matrices[MAX_BONES];
+} GLSL_SkinBlock;
+_Static_assert(sizeof(GLSL_SkinBlock) == sizeof(Matrix4) * MAX_BONES, "GLSL_SkinBlock std140 size mismatch");
+
+
+
+
+
+// --- PassBlock structs (all bound to OPENGL_UBO_PASS, slot 5) ---
 
 // UI overlay pass (ui.vert / ui.frag)
 typedef struct GLSL_OverlayPassBlock
@@ -80,6 +130,26 @@ typedef struct GLSL_IBLPassBlock
     float   params[4]; // x = roughness
 } GLSL_IBLPassBlock;
 _Static_assert(sizeof(GLSL_IBLPassBlock) == 144, "GLSL_IBLPassBlock std140 size mismatch");
+
+
+
+// Point-light shadow pass (shadow_point.frag)
+typedef struct GLSL_PointShadowPassBlock
+{
+    float light_pos_far[4]; // xyz = lightPos, w = farPlane
+} GLSL_PointShadowPassBlock;
+_Static_assert(sizeof(GLSL_PointShadowPassBlock) == 16, "GLSL_PointShadowPassBlock std140 size mismatch");
+
+
+
+// SSAO compute pass (ssao.frag)
+typedef struct GLSL_SSAOPassBlock
+{
+    float   samples[16][4]; // xyz = sample direction
+    float   params[4];      // x = radius, y = bias, zw = noiseScale
+    int32_t counts[4];      // x = kernelSize
+} GLSL_SSAOPassBlock;
+_Static_assert(sizeof(GLSL_SSAOPassBlock) == 288, "GLSL_SSAOPassBlock std140 size mismatch");
 
 
 

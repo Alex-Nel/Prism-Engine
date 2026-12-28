@@ -742,8 +742,8 @@ void OpenGL_InitPipelines(OpenGL_Backend* internal)
     // 3. Shadow Pipeline
     internal->shadow.static_shader = OpenGL_CompileInternalShader(internal, "Shadow Static", EMBEDDED_SHADER_SHADOW_SHADOW_VERT, NULL, EMBEDDED_SHADER_SHADOW_SHADOW_FRAG);
     internal->shadow.skinned_shader = OpenGL_CompileInternalShader(internal, "Shadow Skinned", EMBEDDED_SHADER_SHADOW_SHADOW_SKINNED_VERT, NULL, EMBEDDED_SHADER_SHADOW_SHADOW_FRAG);
-    internal->shadow.point_static_shader = OpenGL_CompileInternalShader(internal, "Shadow Point Static", EMBEDDED_SHADER_SHADOW_SHADOW_POINT_STATIC_VERT, EMBEDDED_SHADER_SHADOW_SHADOW_POINT_GEOM, EMBEDDED_SHADER_SHADOW_SHADOW_POINT_FRAG);
-    internal->shadow.point_skinned_shader = OpenGL_CompileInternalShader(internal, "Shadow Point Skinned", EMBEDDED_SHADER_SHADOW_SHADOW_POINT_SKINNED_VERT, EMBEDDED_SHADER_SHADOW_SHADOW_POINT_GEOM, EMBEDDED_SHADER_SHADOW_SHADOW_POINT_FRAG);
+    internal->shadow.point_static_shader = OpenGL_CompileInternalShader(internal, "Shadow Point Static", EMBEDDED_SHADER_SHADOW_SHADOW_POINT_STATIC_VERT, NULL, EMBEDDED_SHADER_SHADOW_SHADOW_POINT_FRAG);
+    internal->shadow.point_skinned_shader = OpenGL_CompileInternalShader(internal, "Shadow Point Skinned", EMBEDDED_SHADER_SHADOW_SHADOW_POINT_SKINNED_VERT, NULL, EMBEDDED_SHADER_SHADOW_SHADOW_POINT_FRAG);
 
     // 4. Skybox Pipeline
     internal->skybox.default_shader = OpenGL_CompileInternalShader(internal, "Skybox", EMBEDDED_SHADER_SKYBOX_SKYBOX_VERT, NULL, EMBEDDED_SHADER_SKYBOX_SKYBOX_FRAG);
@@ -756,23 +756,6 @@ void OpenGL_InitPipelines(OpenGL_Backend* internal)
     internal->ssao.g_buffer_skinned_shader = OpenGL_CompileInternalShader(internal, "G-Buffer Skinned", EMBEDDED_SHADER_SSAO_G_BUFFER_SKINNED_VERT, NULL, EMBEDDED_SHADER_SSAO_G_BUFFER_FRAG);
     internal->ssao.ssao_shader = OpenGL_CompileInternalShader(internal, "SSAO Compute", EMBEDDED_SHADER_SSAO_SSAO_VERT, NULL, EMBEDDED_SHADER_SSAO_SSAO_FRAG);
     internal->ssao.blur_shader = OpenGL_CompileInternalShader(internal, "SSAO Blur", EMBEDDED_SHADER_SSAO_SSAO_VERT, NULL, EMBEDDED_SHADER_SSAO_SSAO_BLUR_FRAG);
-
-    // The shader evaluates 16 samples. Upload the immutable kernel once instead of looking up and uploading all 64 array elements every frame.
-    if (internal->ssao.ssao_shader.id != 0)
-    {
-        GLuint ssao_program = internal->shader_pool[internal->ssao.ssao_shader.id].program;
-        glUseProgram(ssao_program);
-
-        GLint samples_location = OpenGL_GetCachedUniformLocation(internal, ssao_program, "samples[0]");
-        if (samples_location != -1)
-            glUniform3fv(samples_location, 16, (float*)internal->ssao.kernel);
-        
-        GLint kernel_size_location = OpenGL_GetCachedUniformLocation(internal, ssao_program, "kernelSize");
-        if (kernel_size_location != -1)
-            glUniform1i(kernel_size_location, 16);
-        
-        glUseProgram(0);
-    }
 
     // 7. IBL Precomputation Pipeline
     internal->ibl.equirectangular_to_cubemap = OpenGL_CompileInternalShader(internal, "Equirectangular to Cubemap", EMBEDDED_SHADER_IBL_CUBEMAP_VERT, NULL, EMBEDDED_SHADER_IBL_EQUIRECTANGULAR_TO_CUBEMAP_FRAG);
