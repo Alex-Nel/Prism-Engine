@@ -639,7 +639,6 @@ void RenderFrameQueue_CompleteRead(RenderFrameQueue* queue, uint32_t slot_index,
     if (queue->slot_states[slot_index] == RENDER_FRAME_SLOT_RENDERING)
     {
         queue->results[slot_index] = *result;
-        queue->results[slot_index].scene_identity = queue->scene_identities[slot_index];
         queue->slot_states[slot_index] = RENDER_FRAME_SLOT_COMPLETE;
         Platform_BroadcastCondition(queue->slot_changed);
         if (queue->redraw_requested)
@@ -848,17 +847,11 @@ static void EngineRenderThread_Wake(void* user_data)
 
 
 
-// Draws a snapshot and adjusts camera projections when replaying it at a new size
-static void EngineRenderThread_DrawSnapshot(Renderer* renderer, const RenderFrame* frame, bool is_redraw, uint32_t output_width, uint32_t output_height)
+// Replays an immutable frame snapshot at a new output size (used during resize redraws)
+static void EngineRenderThread_DrawResizedSnapshot(Renderer* renderer, const RenderFrame* frame, uint32_t output_width, uint32_t output_height)
 {
     if (!renderer || !frame)
         return;
-
-    if (!is_redraw)
-    {
-        Render_DrawFrame(renderer, frame);
-        return;
-    }
     
     RenderLighting lighting;
     RenderFrame_FillLighting(frame, &lighting);
@@ -917,18 +910,24 @@ static void EngineRenderThread_ExecuteFrame(PrismEngine* engine, uint32_t slot_i
     RenderFrameResult result = {0};
     result.frame_id = frame->frame_id;
 
-    Render_Resize(engine->renderer, output_width, output_height);
-    
     if (engine->host.output_target.id != 0)
         Render_ResizeRenderTarget(engine->renderer, engine->host.output_target, output_width, output_height);
     
-    EngineRenderThread_DrawSnapshot(engine->renderer, frame, is_redraw, output_width, output_height);
-    
-    Render_DrawOverlay(engine->renderer, &frame->retained_ui, output_width, output_height);
-    Render_DrawOverlay(engine->renderer, &frame->immediate_ui, output_width, output_height);
-    result.probe_result_count = Render_GetProbeResults(engine->renderer, result.probe_results, RENDER_FRAME_MAX_PROBES);
-    Render_GetStats(engine->renderer, &result.stats);
-    Render_Present(engine->renderer);
+    if (!is_redraw)
+    {
+        Render_DrawFrame(engine->renderer, frame, &result);
+    }
+    else
+    {
+        // Resize redraws replay an immutable snapshot at a new window size.
+        Render_Resize(engine->renderer, output_width, output_height);
+        EngineRenderThread_DrawResizedSnapshot(engine->renderer, frame, output_width, output_height);
+        Render_DrawOverlay(engine->renderer, &frame->retained_ui, output_width, output_height);
+        Render_DrawOverlay(engine->renderer, &frame->immediate_ui, output_width, output_height);
+        result.probe_result_count = Render_GetProbeResults(engine->renderer, result.probe_results, RENDER_FRAME_MAX_PROBES);
+        Render_GetStats(engine->renderer, &result.stats);
+        Render_Present(engine->renderer);
+    }
     
     RenderFrameQueue_CompleteRead(&engine->render_worker.frame_queue, slot_index, &result);
 }
@@ -1095,7 +1094,7 @@ bool EngineRenderThread_ApplyOneCompletion(PrismEngine* engine, bool wait)
     if (!RenderFrameQueue_AcquireCompleted(&engine->render_worker.frame_queue, wait, &slot_index, &result))
         return false;
     
-    Scene* result_scene = (Scene*)result->scene_identity;
+    Scene* result_scene = (Scene*)engine->render_worker.frame_queue.scene_identities[slot_index];
     if (result_scene && result_scene == engine->active_scene && result->frame_id > engine->render_worker.last_applied_frame)
     {
         Engine_ApplyFrameResults(engine, result_scene, result);

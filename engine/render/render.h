@@ -17,6 +17,7 @@
 
 typedef struct Renderer Renderer;
 typedef struct RenderFrame RenderFrame;
+typedef struct RenderFrameResult RenderFrameResult;
 
 
 
@@ -177,7 +178,7 @@ typedef struct Renderer
     // --- Command Submission ---
 
     void (*DrawWorld)(Renderer* r, const RenderWorld* world);
-    void (*DrawFrame)(Renderer* r, const RenderFrame* frame);
+    void (*DrawFrame)(Renderer* r, const RenderFrame* frame, RenderFrameResult* out_result);
     uint32_t (*GetProbeResults)(Renderer* r, RenderProbeResult* out, uint32_t max_count);
     void (*GetStats)(Renderer* r, RenderStats* out);
 
@@ -539,11 +540,11 @@ static inline void Render_DrawWorld(Renderer* r, const RenderWorld* world)
         r->DrawWorld(r, world);
 }
 
-// Draws a scene into a render frame
-static inline void Render_DrawFrame(Renderer* r, const RenderFrame* frame)
+// Draws a complete frame (resize, all views, overlays, stats/probe results, and present)
+static inline void Render_DrawFrame(Renderer* r, const RenderFrame* frame, RenderFrameResult* out_result)
 {
     if (r && Render_HasDirectAccess(r) && r->DrawFrame && frame)
-        r->DrawFrame(r, frame);
+        r->DrawFrame(r, frame, out_result);
 }
 
 // Copies probe capture results from the last DrawWorld. If out is NULL, returns the available count.

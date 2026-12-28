@@ -790,7 +790,7 @@ void Engine_RenderScene(PrismEngine* engine)
         if (!RenderFrameQueue_AcquireCompleted(&engine->render_worker.frame_queue, true, &completed_slot, &completed))
             return;
 
-        Scene* completed_scene = (Scene*)completed->scene_identity;
+        Scene* completed_scene = (Scene*)engine->render_worker.frame_queue.scene_identities[completed_slot];
         if (completed_scene && completed_scene == engine->active_scene && completed->frame_id > engine->render_worker.last_applied_frame)
         {
             Engine_ApplyFrameResults(engine, completed_scene, completed);

@@ -66,7 +66,16 @@ static RendererSettings Headless_GetSettings(Renderer* r)
 }
 
 static void Headless_DrawWorld(Renderer* r, const RenderWorld* world) {}
-static void Headless_DrawFrame(Renderer* r, const RenderFrame* frame) {}
+static void Headless_DrawFrame(Renderer* r, const RenderFrame* frame, RenderFrameResult* out_result)
+{
+    (void)r;
+    if (!out_result)
+        return;
+
+    memset(out_result, 0, sizeof(*out_result));
+    if (frame)
+        out_result->frame_id = frame->frame_id;
+}
 static uint32_t Headless_GetProbeResults(Renderer* r, RenderProbeResult* out, uint32_t max_count) { return 0; }
 static void Headless_GetStats(Renderer* r, RenderStats* out) { if (out) memset(out, 0, sizeof(*out)); }
 static void Headless_DrawOverlay(Renderer* r, const OverlayDrawList* list, uint32_t width, uint32_t height) { (void)r; (void)list; (void)width; (void)height; }

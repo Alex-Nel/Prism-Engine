@@ -521,7 +521,7 @@ void OpenGL_RenderCommandBatch(OpenGL_Backend* internal, uint32_t start_idx, uin
 void OpenGL_DrawSkybox(OpenGL_Backend* internal);
 
 void OpenGL_DrawWorld(Renderer* r, const RenderWorld* world);
-void OpenGL_DrawFrame(Renderer* r, const RenderFrame* frame);
+void OpenGL_DrawFrame(Renderer* r, const RenderFrame* frame, RenderFrameResult* out_result);
 uint32_t OpenGL_GetProbeResults(Renderer* r, RenderProbeResult* out, uint32_t max_count);
 
 void OpenGL_GetStats(Renderer* r, RenderStats* out);

@@ -93,6 +93,19 @@ typedef struct RenderFrame
 
 
 
+// Results produced by the renderer for one completed frame
+typedef struct RenderFrameResult
+{
+    uint64_t frame_id;
+    RenderStats stats;
+    RenderProbeResult probe_results[RENDER_FRAME_MAX_PROBES];
+    uint32_t probe_result_count;
+} RenderFrameResult;
+
+
+
+
+
 // Resets a render frame completely
 void RenderFrame_Reset(RenderFrame* frame);
 

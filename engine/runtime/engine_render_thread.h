@@ -10,20 +10,6 @@
 
 
 
-// Results produced by the render thread for one completed frame
-typedef struct RenderFrameResult
-{
-    uint64_t frame_id;
-    void* scene_identity;
-    RenderStats stats;
-    RenderProbeResult probe_results[RENDER_FRAME_MAX_PROBES];
-    uint32_t probe_result_count;
-} RenderFrameResult;
-
-
-
-
-
 // Ownership state for one slot in the bounded render frame queue
 typedef enum RenderFrameSlotState
 {

@@ -2780,11 +2780,20 @@ void OpenGL_DrawWorld(Renderer* r, const RenderWorld* world)
 
 
 
-// Draws a render frame to an openGL context
-void OpenGL_DrawFrame(Renderer* r, const RenderFrame* frame)
+// Atomically renders one complete frame (resize, views, overlays, result capture, and present)
+void OpenGL_DrawFrame(Renderer* r, const RenderFrame* frame, RenderFrameResult* out_result)
 {
+    if (out_result)
+        memset(out_result, 0, sizeof(*out_result));
+
     if (!r || !frame)
         return;
+
+    if (out_result)
+        out_result->frame_id = frame->frame_id;
+
+    if (frame->width > 0 && frame->height > 0)
+        OpenGL_Resize(r, frame->width, frame->height);
 
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
     OpenGL_StatsBeginFrame(internal, frame->frame_id);
@@ -2807,4 +2816,15 @@ void OpenGL_DrawFrame(Renderer* r, const RenderFrame* frame)
     }
 
     OpenGL_StatsEndFrame(internal);
+
+    OpenGL_DrawOverlay(r, &frame->retained_ui, frame->width, frame->height);
+    OpenGL_DrawOverlay(r, &frame->immediate_ui, frame->width, frame->height);
+
+    if (out_result)
+    {
+        out_result->probe_result_count = OpenGL_GetProbeResults(r, out_result->probe_results, RENDER_FRAME_MAX_PROBES);
+        OpenGL_GetStats(r, &out_result->stats);
+    }
+
+    OpenGL_Present(r);
 }
