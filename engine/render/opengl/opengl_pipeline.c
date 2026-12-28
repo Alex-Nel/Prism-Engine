@@ -639,7 +639,12 @@ void OpenGL_UploadShadowUniforms(OpenGL_Backend* internal, GLuint program, const
     bool shadows_enabled = state->settings.enable_shadows;
     GLint loc = OpenGL_GetCachedUniformLocation(internal, program, "u_LightSpaceMatrices");
     if (loc != -1)
-        glUniformMatrix4fv(loc, (GLsizei)state->shadow_cascade_count, GL_FALSE, (float*)state->light_space_matrices);
+    {
+        Matrix4 gl_matrices[MAX_SHADOW_CASCADES];
+        for (uint32_t i = 0; i < state->shadow_cascade_count; i++)
+            gl_matrices[i] = OpenGL_ProjectionToGL(state->light_space_matrices[i]);
+        glUniformMatrix4fv(loc, (GLsizei)state->shadow_cascade_count, GL_FALSE, (float*)gl_matrices);
+    }
 
     loc = OpenGL_GetCachedUniformLocation(internal, program, "u_ShadowCascadeCount");
     if (loc != -1)
@@ -719,7 +724,10 @@ void OpenGL_DrawShadowQueue(OpenGL_Backend* internal, const Matrix4* light_space
 
             GLint light_space_loc = OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_LightSpaceMatrix");
             if (light_space_loc != -1)
-                glUniformMatrix4fv(light_space_loc, 1, GL_FALSE, (float*)light_space_matrix);
+            {
+                Matrix4 gl_light_space = OpenGL_ProjectionToGL(*light_space_matrix);
+                glUniformMatrix4fv(light_space_loc, 1, GL_FALSE, (float*)&gl_light_space);
+            }
         }
 
         GLint model_loc = OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_Model");
@@ -926,7 +934,7 @@ void OpenGL_ExecuteShadowPass(OpenGL_Backend* internal)
 
             // 90 Degree FOV forms a perfect box. Aspect ratio is 1.0f.
             float fov_rad = 90.0f * (3.14159265359f / 180.0f);
-            Matrix4 shadowProj = Matrix4Perspective(fov_rad, 1.0f, 0.1f, 100.0f); // Adjust 100.0f to max distance
+            Matrix4 shadowProj = OpenGL_ProjectionToGL(Matrix4Perspective(fov_rad, 1.0f, 0.1f, 100.0f)); // Adjust 100.0f to max distance
             Vector3 pos = pl->position;
 
             // The 6 directions of a Cubemap (Right, Left, Top, Bottom, Near, Far)
@@ -1274,8 +1282,9 @@ void ExecuteGBufferPass(OpenGL_Backend* internal, uint32_t opaque_count)
             current_g_shader = target_g_handle.id;
             current_material = UINT32_MAX;
 
+            Matrix4 gl_proj = OpenGL_ProjectionToGL(internal->state.projection_matrix);
             glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, g_prog->program, "u_View"), 1, GL_FALSE, (float*)&internal->state.view_matrix);
-            glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, g_prog->program, "u_Projection"), 1, GL_FALSE, (float*)&internal->state.projection_matrix);
+            glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, g_prog->program, "u_Projection"), 1, GL_FALSE, (float*)&gl_proj);
             OpenGL_UploadCommonUniforms(internal, g_prog->program, &internal->state);
         }
 
@@ -1494,8 +1503,9 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
     glUniform1i(OpenGL_GetCachedUniformLocation(internal, vol_prog, "gNormal"), 1);
     glUniform1i(OpenGL_GetCachedUniformLocation(internal, vol_prog, "gAlbedoSpec"), 2);
 
+    Matrix4 gl_proj = OpenGL_ProjectionToGL(internal->state.projection_matrix);
     glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_View"), 1, GL_FALSE, (float*)&internal->state.view_matrix);
-    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_Projection"), 1, GL_FALSE, (float*)&internal->state.projection_matrix);
+    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_Projection"), 1, GL_FALSE, (float*)&gl_proj);
     glUniform3fv(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_ViewPos"), 1, (float*)&internal->state.camera_pos);
     glUniform2f(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_ScreenSize"), (float)internal->state.render_width, (float)internal->state.render_height);
 
@@ -1570,8 +1580,9 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
     glBindTexture(GL_TEXTURE_2D_ARRAY, internal->shadow.spotDepthMapTextureArray); 
     glUniform1i(OpenGL_GetCachedUniformLocation(internal, spot_prog, "spotShadowMap"), 5);
     
+    gl_proj = OpenGL_ProjectionToGL(internal->state.projection_matrix);
     glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_View"), 1, GL_FALSE, (float*)&internal->state.view_matrix);
-    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_Projection"), 1, GL_FALSE, (float*)&internal->state.projection_matrix);
+    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_Projection"), 1, GL_FALSE, (float*)&gl_proj);
     glUniform3fv(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_ViewPos"), 1, (float*)&internal->state.camera_pos);
     glUniform2f(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_ScreenSize"), (float)internal->state.render_width, (float)internal->state.render_height);
 
@@ -1584,7 +1595,8 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
         if (internal->state.settings.enable_shadows && sl->casts_shadows && shadow_spot_index < MAX_SHADOW_CASTING_SPOTLIGHTS)
         {
             // Upload the specific light-space matrix for this spotlight
-            glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_LightSpaceMatrix"), 1, GL_FALSE, (float*)&internal->state.spot_light_matrices[shadow_spot_index]);
+            Matrix4 gl_spot_matrix = OpenGL_ProjectionToGL(internal->state.spot_light_matrices[shadow_spot_index]);
+            glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_LightSpaceMatrix"), 1, GL_FALSE, (float*)&gl_spot_matrix);
             glUniform1i(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_ShadowIndex"), shadow_spot_index);
             shadow_spot_index++;
         }
@@ -1666,7 +1678,8 @@ void ExecuteSSAOPass(OpenGL_Backend* internal)
     GLuint ssao_prog = internal->shader_pool[internal->ssao.ssao_shader.id].program;
     glUseProgram(ssao_prog);
 
-    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, ssao_prog, "projection"), 1, GL_FALSE, (float*)&internal->state.projection_matrix);
+    Matrix4 gl_proj = OpenGL_ProjectionToGL(internal->state.projection_matrix);
+    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, ssao_prog, "projection"), 1, GL_FALSE, (float*)&gl_proj);
     glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, ssao_prog, "view"), 1, GL_FALSE, (float*)&internal->state.view_matrix);
     glUniform1f(OpenGL_GetCachedUniformLocation(internal, ssao_prog, "radius"), 0.5f);
     glUniform1f(OpenGL_GetCachedUniformLocation(internal, ssao_prog, "bias"), 0.025f);
@@ -1739,8 +1752,9 @@ static void OpenGL_RenderCommandBatchMode(OpenGL_Backend* internal, uint32_t sta
             current_shader = target_handle.id;
             current_material = UINT32_MAX;
 
+            Matrix4 gl_proj = OpenGL_ProjectionToGL(internal->state.projection_matrix);
             glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_View"), 1, GL_FALSE, (float*)&internal->state.view_matrix);
-            glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_Projection"), 1, GL_FALSE, (float*)&internal->state.projection_matrix);
+            glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_Projection"), 1, GL_FALSE, (float*)&gl_proj);
             glUniform3fv(OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_ViewPos"), 1, (float*)&internal->state.camera_pos);
             glUniform2f(OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_ScreenSize"), (float)internal->state.window_width, (float)internal->state.window_height);
 
@@ -1911,7 +1925,7 @@ static EnvironmentMapHandle OpenGL_ReserveProbeEnvironment(OpenGL_Backend* inter
 
 static void OpenGL_GetCubemapCaptureMatrices(Matrix4* projection, Matrix4 views[6], Vector3 position)
 {
-    *projection = Matrix4Perspective(90.0f * (3.14159265359f / 180.0f), 1.0f, 0.1f, 500.0f);
+    *projection = OpenGL_ProjectionToGL(Matrix4Perspective(90.0f * (3.14159265359f / 180.0f), 1.0f, 0.1f, 500.0f));
     views[0] = Matrix4LookAt(position, Vector3Add(position, (Vector3){ 1, 0, 0}), (Vector3){0,-1, 0});
     views[1] = Matrix4LookAt(position, Vector3Add(position, (Vector3){-1, 0, 0}), (Vector3){0,-1, 0});
     views[2] = Matrix4LookAt(position, Vector3Add(position, (Vector3){ 0, 1, 0}), (Vector3){0, 0, 1});
@@ -2367,8 +2381,9 @@ void OpenGL_DrawSkybox(OpenGL_Backend* internal)
         GLuint prog = internal->shader_pool[shader_id].program;
         glUseProgram(prog);
         
+        Matrix4 gl_proj = OpenGL_ProjectionToGL(internal->state.projection_matrix);
         glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, prog, "u_View"), 1, GL_FALSE, (float*)&internal->state.view_matrix);
-        glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, prog, "u_Projection"), 1, GL_FALSE, (float*)&internal->state.projection_matrix);
+        glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, prog, "u_Projection"), 1, GL_FALSE, (float*)&gl_proj);
         
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_CUBE_MAP, internal->texture_pool[tex_id].id);

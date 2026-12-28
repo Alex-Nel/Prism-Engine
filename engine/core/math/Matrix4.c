@@ -59,19 +59,18 @@ Matrix4 Matrix4Multiply(Matrix4 A, Matrix4 B)
 
 
 //
-// Function to get the Perspective Projection Matrix.
+// Function to get the Perspective Projection Matrix. (Right handed, +Y up, Z in [0,1])
 //
 Matrix4 Matrix4Perspective(float fovRadians, float aspect, float nearZ, float farZ)
 {
     Matrix4 m = Matrix4Identity();
-    // float tanHalfFov = tanf(fovRadians / 2.0f);
     float t = tanf(fovRadians * 0.5f);
     
     m.m00 = 1.0f / (aspect * t);
     m.m11 = 1.0f / (t);
-    m.m22 = -(farZ + nearZ) / (farZ - nearZ);
+    m.m22 = -farZ / (farZ - nearZ);
     m.m32 = -1.0f;
-    m.m23 = -(2.0f * farZ * nearZ) / (farZ - nearZ);
+    m.m23 = -(farZ * nearZ) / (farZ - nearZ);
     m.m33 = 0.0f;
     
     return m;
@@ -187,19 +186,19 @@ Matrix4 Matrix4LookAt(Vector3 eye, Vector3 target, Vector3 up)
 
 
 //
-// The ortho matrix.
+// The ortho matrix. (right handed, +Y up, Z in [0, 1]).
 //
 Matrix4 Matrix4Ortho(float left, float right, float bottom, float top, float nearZ, float farZ)
 {
     Matrix4 m = Matrix4Identity();
 
-    m.m00  = 2.0f / (right - left);
+    m.m00 = 2.0f / (right - left);
     m.m11 = 2.0f / (top - bottom);
-    m.m22 = -2.0f / (farZ - nearZ);
+    m.m22 = -1.0f / (farZ - nearZ);
 
     m.m03 = -(right + left) / (right - left);
     m.m13 = -(top + bottom) / (top - bottom);
-    m.m23 = -(farZ + nearZ) / (farZ - nearZ);
+    m.m23 = -nearZ / (farZ - nearZ);
 
     return m;
 }

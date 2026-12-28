@@ -431,6 +431,17 @@ static inline GLuint OpenGL_TextureGL(OpenGL_Backend* internal, TextureHandle ha
 
 
 
+// Remaps a [0, 1] Z projection (or proj * view) matrix to OpenGL [-1, 1] clip space (z' = 2*z - w)
+static inline Matrix4 OpenGL_ProjectionToGL(Matrix4 m)
+{
+    Matrix4 remap = Matrix4Identity();
+    remap.m22 = 2.0f;
+    remap.m23 = -1.0f;
+    return Matrix4Multiply(remap, m);
+}
+
+
+
 
 
 // Macro for the Log function

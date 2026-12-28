@@ -465,7 +465,7 @@ EnvironmentMapHandle OpenGL_CreateEnvironmentMap(Renderer* r, const RenderEnviro
     slot->owns_brdf_lut = true;
 
     // Matrices for the 6 cube faces
-    Matrix4 captureProjection = Matrix4Perspective(90.0f * (3.14159265359f / 180.0f), 1.0f, 0.1f, 10.0f);
+    Matrix4 captureProjection = OpenGL_ProjectionToGL(Matrix4Perspective(90.0f * (3.14159265359f / 180.0f), 1.0f, 0.1f, 10.0f));
     Matrix4 captureViews[] = {
        Matrix4LookAt((Vector3){0,0,0}, (Vector3){ 1, 0, 0}, (Vector3){0,-1, 0}),
        Matrix4LookAt((Vector3){0,0,0}, (Vector3){-1, 0, 0}, (Vector3){0,-1, 0}),

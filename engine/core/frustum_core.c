@@ -45,10 +45,11 @@ Frustum Frustum_ExtractFromMatrix(Matrix4 vp)
     f.planes[3].normal.z = vp.m32 - vp.m12;
     f.planes[3].distance = vp.m33 - vp.m13;
     
-    f.planes[4].normal.x = vp.m30 + vp.m20;
-    f.planes[4].normal.y = vp.m31 + vp.m21;
-    f.planes[4].normal.z = vp.m32 + vp.m22;
-    f.planes[4].distance = vp.m33 + vp.m23;
+    // Clip-space Z is [0, 1], so the near plane is z >= 0 (row 2).
+    f.planes[4].normal.x = vp.m20;
+    f.planes[4].normal.y = vp.m21;
+    f.planes[4].normal.z = vp.m22;
+    f.planes[4].distance = vp.m23;
     
     f.planes[5].normal.x = vp.m30 - vp.m20;
     f.planes[5].normal.y = vp.m31 - vp.m21;
