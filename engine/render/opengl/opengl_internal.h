@@ -319,10 +319,6 @@ typedef struct GL_OverlayPipeline
     GLuint vbo, vao, ebo;
     ShaderHandle shader;
 
-    GLint attrib_pos;
-    GLint attrib_uv;
-    GLint attrib_col;
-
     GLint uniform_tex;
     GLint uniform_proj;
     GLint uniform_sdf;

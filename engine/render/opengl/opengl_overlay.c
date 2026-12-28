@@ -14,9 +14,6 @@ void OpenGL_OverlayInit(Renderer* r)
     overlay->uniform_tex = glGetUniformLocation(program, "Texture");
     overlay->uniform_proj = glGetUniformLocation(program, "ProjMtx");
     overlay->uniform_sdf = glGetUniformLocation(program, "u_SDF");
-    overlay->attrib_pos = glGetAttribLocation(program, "Position");
-    overlay->attrib_uv = glGetAttribLocation(program, "TexCoord");
-    overlay->attrib_col = glGetAttribLocation(program, "Color");
 
     glGenBuffers(1, &overlay->vbo);
     glGenBuffers(1, &overlay->ebo);
@@ -26,15 +23,15 @@ void OpenGL_OverlayInit(Renderer* r)
     glBindBuffer(GL_ARRAY_BUFFER, overlay->vbo);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, overlay->ebo);
 
-    glEnableVertexAttribArray((GLuint)overlay->attrib_pos);
-    glEnableVertexAttribArray((GLuint)overlay->attrib_uv);
-    glEnableVertexAttribArray((GLuint)overlay->attrib_col);
-    glVertexAttribPointer((GLuint)overlay->attrib_pos, 2, GL_FLOAT, GL_FALSE,
-        sizeof(OverlayVertex), (void*)offsetof(OverlayVertex, position));
-    glVertexAttribPointer((GLuint)overlay->attrib_uv, 2, GL_FLOAT, GL_FALSE,
-        sizeof(OverlayVertex), (void*)offsetof(OverlayVertex, uv));
-    glVertexAttribPointer((GLuint)overlay->attrib_col, 4, GL_UNSIGNED_BYTE, GL_TRUE,
-        sizeof(OverlayVertex), (void*)offsetof(OverlayVertex, color));
+    // Matches layout(location = 0/1/2) in ui.vert
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glEnableVertexAttribArray(2);
+
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(OverlayVertex), (void*)offsetof(OverlayVertex, position));
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(OverlayVertex), (void*)offsetof(OverlayVertex, uv));
+    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(OverlayVertex), (void*)offsetof(OverlayVertex, color));
+    
     glBindVertexArray(0);
 }
 
