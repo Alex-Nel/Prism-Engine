@@ -204,8 +204,8 @@ void Engine_ApplyReflectionProbeResults(PrismEngine* engine, Scene* scene);
 // Gathers all the cameras in a scene and sorts them
 uint32_t Engine_GatherAndSortCameras(PrismEngine* engine, Scene* scene, ActiveCamera* active_cameras);
 
-// Extracts scene geometry into a RenderItem array for DrawWorld. Spatial culling is done by the renderer.
-uint32_t Engine_GatherVisibleGeometry(PrismEngine* engine, Scene* scene, Vector3 cam_pos, uint32_t culling_masks, RenderItem* out, uint32_t max, RenderFrame* frame_for_bones);
+// Extracts visible scene geometry into the given RenderFrame (up to max_items). Spatial culling is done by the renderer.
+uint32_t Engine_GatherVisibleGeometry(PrismEngine* engine, Scene* scene, Vector3 cam_pos, uint32_t culling_masks, RenderFrame* frame, uint32_t max_items);
 
 // Builds an immutable render snapshot from the current scene state.
 void Engine_BuildRenderFrame(PrismEngine* engine, Scene* scene, RenderFrame* frame);

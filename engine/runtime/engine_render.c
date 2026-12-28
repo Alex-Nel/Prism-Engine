@@ -320,56 +320,32 @@ static void RenderItem_SetMaterial(AssetManager* am, RenderItem* item, Material*
 
 
 
-static void Extract_TryPush(RenderItem* out, uint32_t max, uint32_t* count, const RenderItem* item)
+static void Extract_TryPush(RenderFrame* frame, uint32_t max, uint32_t* count, const RenderItem* item)
 {
     if (*count >= max)
         return;
-    out[(*count)++] = *item;
-}
-
-
-
-
-
-static bool RenderFrame_AssignBones(RenderFrame* frame, RenderItem* item, Matrix4* bone_ptr)
-{
-    if (!frame || !item || !bone_ptr)
-        return bone_ptr == NULL;
-
-    for (uint32_t slot = 0; slot < frame->bone_slot_count; slot++)
-    {
-        if (frame->bone_source_keys[slot] == bone_ptr)
-        {
-            item->bone_matrices = frame->bone_matrices[slot];
-            return true;
-        }
-    }
-
-    if (frame->bone_slot_count >= RENDER_FRAME_MAX_SKINNED)
-        return false;
     
-    uint32_t slot = frame->bone_slot_count++;
-    memcpy(frame->bone_matrices[slot], bone_ptr, sizeof(Matrix4) * MAX_BONES);
-    frame->bone_source_keys[slot] = bone_ptr;
-    item->bone_matrices = frame->bone_matrices[slot];
-    return true;
+    if (RenderFrame_PushItem(frame, item))
+        (*count)++;
 }
 
 
 
 
 
-static void Extract_TryPushSkinned(RenderItem* out, uint32_t max, uint32_t* count, RenderItem* item, RenderFrame* frame, Matrix4* bone_ptr)
+static void Extract_TryPushSkinned(RenderFrame* frame, uint32_t max, uint32_t* count, RenderItem* item, Matrix4* bone_ptr)
 {
-    if (frame)
+    if (*count >= max)
+        return;
+
+    if (bone_ptr)
     {
-        if (bone_ptr && !RenderFrame_AssignBones(frame, item, bone_ptr))
+        item->bone_matrices = RenderFrame_CopyBones(frame, bone_ptr);
+        if (!item->bone_matrices)
             return;
     }
-    else
-        item->bone_matrices = bone_ptr;
 
-    Extract_TryPush(out, max, count, item);
+    Extract_TryPush(frame, max, count, item);
 }
 
 
@@ -381,11 +357,11 @@ static void Extract_TryPushSkinned(RenderItem* out, uint32_t max, uint32_t* coun
 
 
 
-// Extracts scene geometry into a RenderItem array for DrawWorld
-uint32_t Engine_GatherVisibleGeometry(PrismEngine* engine, Scene* scene, Vector3 cam_pos, uint32_t culling_masks, RenderItem* out, uint32_t max, RenderFrame* frame_for_bones)
+// Extracts visible scene geometry into the given RenderFrame
+uint32_t Engine_GatherVisibleGeometry(PrismEngine* engine, Scene* scene, Vector3 cam_pos, uint32_t culling_masks, RenderFrame* frame, uint32_t max_items)
 {
     uint32_t count = 0;
-    if (!engine|| !scene || !out || max == 0)
+    if (!engine || !scene || !frame || max_items == 0)
         return 0;
 
     AssetManager* am = engine->asset_manager;
@@ -417,7 +393,7 @@ uint32_t Engine_GatherVisibleGeometry(PrismEngine* engine, Scene* scene, Vector3
         if ((scene->component_masks[i] & (COMPONENT_RIGIDBODY | COMPONENT_SCRIPT | COMPONENT_ANIMATOR)) == 0)
             item.flags |= RENDER_ITEM_PROBE_CAPTURE;
 
-        Extract_TryPush(out, max, &count, &item);
+        Extract_TryPush(frame, max_items, &count, &item);
     }
 
 
@@ -455,7 +431,7 @@ uint32_t Engine_GatherVisibleGeometry(PrismEngine* engine, Scene* scene, Vector3
         if (rc->receives_shadows)
             item.flags |= RENDER_ITEM_RECEIVE_SHADOWS;
 
-        Extract_TryPushSkinned(out, max, &count, &item, frame_for_bones, bone_ptr);
+        Extract_TryPushSkinned(frame, max_items, &count, &item, bone_ptr);
     }
 
 
@@ -479,7 +455,7 @@ uint32_t Engine_GatherVisibleGeometry(PrismEngine* engine, Scene* scene, Vector3
         item.transform = Matrix4Identity();
         item.local_bounds = line->dynamic_mesh->local_bounds;
 
-        Extract_TryPush(out, max, &count, &item);
+        Extract_TryPush(frame, max_items, &count, &item);
     }
 
 
@@ -519,7 +495,7 @@ uint32_t Engine_GatherVisibleGeometry(PrismEngine* engine, Scene* scene, Vector3
         item.depth_distance = dist_sq;
         item.flags = RENDER_ITEM_TRANSPARENT;
 
-        Extract_TryPush(out, max, &count, &item);
+        Extract_TryPush(frame, max_items, &count, &item);
     }
 
 
@@ -561,7 +537,7 @@ uint32_t Engine_GatherVisibleGeometry(PrismEngine* engine, Scene* scene, Vector3
         if (text->scope.font && text->scope.font->is_sdf)
             item.flags |= RENDER_ITEM_SDF_ALPHA;
         
-        Extract_TryPush(out, max, &count, &item);
+        Extract_TryPush(frame, max_items, &count, &item);
     }
 
     return count;
@@ -612,7 +588,9 @@ static void Engine_AppendView(PrismEngine* engine, Scene* scene, RenderFrame* fr
         cam_comp->viewport_height = frame->height;
     }
 
-    RenderFrameView* view_slot = &frame->views[frame->view_count];
+    RenderFrameView* view_slot = RenderFrame_PushView(frame);
+    if (!view_slot)
+        return;
     
     view_slot->item_start = frame->item_count;
     view_slot->field_of_view = cam_comp->fov;
@@ -632,16 +610,8 @@ static void Engine_AppendView(PrismEngine* engine, Scene* scene, RenderFrame* fr
     view_slot->view.clear_color = scene->background_color;
     view_slot->view.target = engine->host.output_target;
     
-    uint32_t remaining = max_items;
-    uint32_t frame_capacity = RENDER_FRAME_MAX_ITEMS - frame->item_count;
-    
-    if (remaining > frame_capacity)
-        remaining = frame_capacity;
-    
-    uint32_t gathered = Engine_GatherVisibleGeometry(engine, scene, global_pos, cam_comp->culling_masks, frame->items + frame->item_count, remaining, frame);
+    uint32_t gathered = Engine_GatherVisibleGeometry(engine, scene, global_pos, cam_comp->culling_masks, frame, max_items);
     view_slot->item_count = gathered;
-    frame->item_count += gathered;
-    frame->view_count++;
 }
 
 
@@ -762,7 +732,7 @@ void Engine_BuildRenderFrame(PrismEngine* engine, Scene* scene, RenderFrame* fra
     }
 
     // Source pointers are extraction-only deduplication keys, never render data.
-    memset(frame->bone_source_keys, 0, sizeof(frame->bone_source_keys));
+    RenderFrame_ClearBoneKeys(frame);
 }
 
 

@@ -406,7 +406,7 @@ typedef struct RenderItem
     MaterialHandle material;
     Matrix4 transform;
     AABB local_bounds;            // mesh-space AABB
-    Matrix4* bone_matrices;       // NULL if static, gets copied to the backend
+    Matrix4* bone_matrices;       // NULL if static; must remain valid for the DrawWorld/DrawFrame call
     Color color;
     float depth_distance;         // transparent sort
     uint32_t flags;

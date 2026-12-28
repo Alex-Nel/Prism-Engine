@@ -1,11 +1,12 @@
 #include "render_frame.h"
+#include <stdlib.h>
 #include <string.h>
 
 
 
 
 
-// Resets a render frame completely
+// Resets frame fields and counts while keeping allocated backing buffers for reuse
 void RenderFrame_Reset(RenderFrame* frame)
 {
     if (!frame)
@@ -39,6 +40,187 @@ void RenderFrame_Reset(RenderFrame* frame)
     frame->view_count = 0;
     OverlayDrawList_Reset(&frame->retained_ui);
     OverlayDrawList_Reset(&frame->immediate_ui);
+}
+
+
+
+
+
+// Releases all dynamically allocated buffers owned by the frame and zeroes the struct
+void RenderFrame_Free(RenderFrame* frame)
+{
+    if (!frame)
+        return;
+
+    free(frame->items);
+    free(frame->views);
+
+    if (frame->bone_chunks)
+    {
+        for (uint32_t i = 0; i < frame->bone_chunk_capacity; i++)
+            free(frame->bone_chunks[i]);
+
+        free(frame->bone_chunks);
+    }
+
+    free(frame->bone_source_keys);
+
+    OverlayDrawList_Free(&frame->retained_ui);
+    OverlayDrawList_Free(&frame->immediate_ui);
+
+    memset(frame, 0, sizeof(*frame));
+}
+
+
+
+
+
+// Ensures space for at least min_capacity render items
+bool RenderFrame_ReserveItems(RenderFrame* frame, uint32_t min_capacity)
+{
+    if (!frame)
+        return false;
+
+    if (min_capacity <= frame->item_capacity)
+        return true;
+
+    uint32_t new_capacity = frame->item_capacity ? frame->item_capacity : 256;
+    while (new_capacity < min_capacity)
+        new_capacity *= 2;
+
+    RenderItem* new_items = (RenderItem*)realloc(frame->items, sizeof(RenderItem) * new_capacity);
+    if (!new_items)
+        return false;
+
+    frame->items = new_items;
+    frame->item_capacity = new_capacity;
+    return true;
+}
+
+
+
+
+
+// Appends a render item to the frame, growing the backing buffer if needed
+bool RenderFrame_PushItem(RenderFrame* frame, const RenderItem* item)
+{
+    if (!frame || !item)
+        return false;
+
+    if (frame->item_count >= frame->item_capacity)
+    {
+        uint32_t next_cap = frame->item_capacity ? frame->item_capacity * 2 : 256;
+        if (!RenderFrame_ReserveItems(frame, next_cap))
+            return false;
+    }
+
+    frame->items[frame->item_count++] = *item;
+    return true;
+}
+
+
+
+
+
+// Appends a zeroed view slot to the frame, growing the backing buffer if needed
+RenderFrameView* RenderFrame_PushView(RenderFrame* frame)
+{
+    if (!frame)
+        return NULL;
+
+    if (frame->view_count >= frame->view_capacity)
+    {
+        uint32_t new_capacity = frame->view_capacity ? frame->view_capacity * 2 : 4;
+        RenderFrameView* new_views = (RenderFrameView*)realloc(frame->views, sizeof(RenderFrameView) * new_capacity);
+        if (!new_views)
+            return NULL;
+
+        frame->views = new_views;
+        frame->view_capacity = new_capacity;
+    }
+
+    RenderFrameView* slot = &frame->views[frame->view_count++];
+    memset(slot, 0, sizeof(*slot));
+
+    return slot;
+}
+
+
+
+
+
+// Copies (or deduplicates) a skeleton's bone matrices into pointer-stable frame storage
+Matrix4* RenderFrame_CopyBones(RenderFrame* frame, const Matrix4* source_bones)
+{
+    if (!frame || !source_bones)
+        return NULL;
+
+    // Deduplicate identical source skeletons within the same frame
+    for (uint32_t slot = 0; slot < frame->bone_slot_count; slot++)
+    {
+        if (frame->bone_source_keys[slot] == source_bones)
+        {
+            uint32_t chunk = slot / RENDER_FRAME_BONE_CHUNK_SIZE;
+            uint32_t offset = slot % RENDER_FRAME_BONE_CHUNK_SIZE;
+            return frame->bone_chunks[chunk] + (offset * MAX_BONES);
+        }
+    }
+
+    uint32_t slot = frame->bone_slot_count;
+    uint32_t chunk = slot / RENDER_FRAME_BONE_CHUNK_SIZE;
+    uint32_t offset = slot % RENDER_FRAME_BONE_CHUNK_SIZE;
+
+    if (chunk >= frame->bone_chunk_capacity)
+    {
+        uint32_t new_chunk_cap = frame->bone_chunk_capacity ? frame->bone_chunk_capacity * 2 : 4;
+        Matrix4** new_chunks = (Matrix4**)realloc(frame->bone_chunks, sizeof(Matrix4*) * new_chunk_cap);
+
+        if (!new_chunks)
+            return NULL;
+        
+        frame->bone_chunks = new_chunks;
+        for (uint32_t i = frame->bone_chunk_capacity; i < new_chunk_cap; i++)
+            frame->bone_chunks[i] = NULL;
+
+        const Matrix4** new_keys = (const Matrix4**)realloc(frame->bone_source_keys, sizeof(const Matrix4*) * new_chunk_cap * RENDER_FRAME_BONE_CHUNK_SIZE);
+        if (!new_keys)
+            return NULL;
+        
+        frame->bone_source_keys = new_keys;
+        frame->bone_chunk_capacity = new_chunk_cap;
+    }
+
+    if (!frame->bone_chunks[chunk])
+    {
+        frame->bone_chunks[chunk] = (Matrix4*)malloc(sizeof(Matrix4) * MAX_BONES * RENDER_FRAME_BONE_CHUNK_SIZE);
+
+        if (!frame->bone_chunks[chunk])
+            return NULL;
+        
+        if (chunk + 1 > frame->bone_chunk_count)
+            frame->bone_chunk_count = chunk + 1;
+    }
+
+    Matrix4* dst = frame->bone_chunks[chunk] + (offset * MAX_BONES);
+    memcpy(dst, source_bones, sizeof(Matrix4) * MAX_BONES);
+    
+    frame->bone_source_keys[slot] = source_bones;
+    frame->bone_slot_count++;
+
+    return dst;
+}
+
+
+
+
+
+// Clears extraction-only bone deduplication keys after frame construction finishes
+void RenderFrame_ClearBoneKeys(RenderFrame* frame)
+{
+    if (!frame || !frame->bone_source_keys || frame->bone_slot_count == 0)
+        return;
+
+    memset(frame->bone_source_keys, 0, sizeof(const Matrix4*) * frame->bone_slot_count);
 }
 
 

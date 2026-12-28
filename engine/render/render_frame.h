@@ -8,14 +8,13 @@
 
 
 
+#define RENDER_FRAME_BONE_CHUNK_SIZE      16
 #define RENDER_FRAME_MAX_VIEWS            8
 #define RENDER_FRAME_MAX_ITEMS_PER_VIEW   32768
-#define RENDER_FRAME_MAX_ITEMS            (RENDER_FRAME_MAX_ITEMS_PER_VIEW * RENDER_FRAME_MAX_VIEWS)
 #define RENDER_FRAME_MAX_DIR_LIGHTS       4
 #define RENDER_FRAME_MAX_POINT_LIGHTS     512
 #define RENDER_FRAME_MAX_SPOT_LIGHTS      512
 #define RENDER_FRAME_MAX_PROBES           16
-#define RENDER_FRAME_MAX_SKINNED          1024
 
 
 
@@ -37,7 +36,8 @@ typedef struct RenderFrameView
 
 
 
-// Self-contained snapshot built on the update side and consumed by the renderer
+// Self-contained snapshot built on the update side and consumed by the renderer.
+// Large arrays are dynamically backed and reused across frames via RenderFrame_Reset / RenderFrame_Free.
 typedef struct RenderFrame
 {
     uint64_t frame_id;
@@ -74,15 +74,22 @@ typedef struct RenderFrame
     bool has_probe_source_env_map;
     EnvironmentMapHandle probe_source_env_map;
     
-    RenderItem items[RENDER_FRAME_MAX_ITEMS];
+    // Dynamically backed, slot-owned item buffer (reused across frames)
+    RenderItem* items;
     uint32_t item_count;
+    uint32_t item_capacity;
     
-    Matrix4 bone_matrices[RENDER_FRAME_MAX_SKINNED][MAX_BONES];
-    const Matrix4* bone_source_keys[RENDER_FRAME_MAX_SKINNED];
+    // Dynamically backed, pointer-stable bone chunks (0 bytes allocated without skinned meshes)
+    Matrix4** bone_chunks;
+    const Matrix4** bone_source_keys;
     uint32_t bone_slot_count;
+    uint32_t bone_chunk_count;
+    uint32_t bone_chunk_capacity;
     
-    RenderFrameView views[RENDER_FRAME_MAX_VIEWS];
+    // Dynamically backed, slot-owned view list (reused across frames)
+    RenderFrameView* views;
     uint32_t view_count;
+    uint32_t view_capacity;
     
     // Slot-owned UI snapshots. Their allocations are reused when the slot is reset.
     OverlayDrawList retained_ui;
@@ -106,10 +113,28 @@ typedef struct RenderFrameResult
 
 
 
-// Resets a render frame completely
+// Resets frame fields and counts while keeping allocated backing buffers for reuse
 void RenderFrame_Reset(RenderFrame* frame);
 
-// Fills a render frame with lighting information
+// Releases all dynamically allocated buffers owned by the frame and zeroes the struct
+void RenderFrame_Free(RenderFrame* frame);
+
+// Ensures space for at least min_capacity render items
+bool RenderFrame_ReserveItems(RenderFrame* frame, uint32_t min_capacity);
+
+// Appends a render item to the frame, growing the backing buffer if needed
+bool RenderFrame_PushItem(RenderFrame* frame, const RenderItem* item);
+
+// Appends a zeroed view slot to the frame, growing the backing buffer if needed
+RenderFrameView* RenderFrame_PushView(RenderFrame* frame);
+
+// Copies (or deduplicates) a skeleton's bone matrices into pointer-stable frame storage
+Matrix4* RenderFrame_CopyBones(RenderFrame* frame, const Matrix4* source_bones);
+
+// Clears extraction-only bone deduplication keys after frame construction finishes
+void RenderFrame_ClearBoneKeys(RenderFrame* frame);
+
+// Fills a RenderLighting packet referencing this frame's lights and settings
 void RenderFrame_FillLighting(const RenderFrame* frame, RenderLighting* out);
 
 

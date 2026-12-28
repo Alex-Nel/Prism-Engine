@@ -468,10 +468,8 @@ void RenderFrameQueue_Shutdown(RenderFrameQueue* queue)
         return;
 
     RenderFrameQueue_RequestStop(queue);
-    OverlayDrawList_Free(&queue->buffers[0].retained_ui);
-    OverlayDrawList_Free(&queue->buffers[0].immediate_ui);
-    OverlayDrawList_Free(&queue->buffers[1].retained_ui);
-    OverlayDrawList_Free(&queue->buffers[1].immediate_ui);
+    RenderFrame_Free(&queue->buffers[0]);
+    RenderFrame_Free(&queue->buffers[1]);
     
     if (queue->slot_changed)
         Platform_DestroyCondition(queue->slot_changed);
@@ -847,63 +845,6 @@ static void EngineRenderThread_Wake(void* user_data)
 
 
 
-// Replays an immutable frame snapshot at a new output size (used during resize redraws)
-static void EngineRenderThread_DrawResizedSnapshot(Renderer* renderer, const RenderFrame* frame, uint32_t output_width, uint32_t output_height)
-{
-    if (!renderer || !frame)
-        return;
-    
-    RenderLighting lighting;
-    RenderFrame_FillLighting(frame, &lighting);
-    if (output_height > 0)
-        lighting.camera_aspect = (float)output_width / (float)output_height;
-    
-    // Rebuild only size-dependent view data while reusing the immutable scene snapshot.
-    for (uint32_t i = 0; i < frame->view_count; i++)
-    {
-        const RenderFrameView* source = &frame->views[i];
-        RenderWorld world = {
-            .view = source->view,
-            .lighting = lighting,
-            .items = source->item_count > 0 ? &frame->items[source->item_start] : NULL,
-            .item_count = source->item_count
-        };
-
-        uint32_t view_width = output_width;
-        uint32_t view_height = output_height;
-        
-        if (frame->width > 0 && source->view.window_width > 0)
-            view_width = (uint32_t)(((uint64_t)source->view.window_width * output_width) / frame->width);
-        if (frame->height > 0 && source->view.window_height > 0)
-            view_height = (uint32_t)(((uint64_t)source->view.window_height * output_height) / frame->height);
-        if (view_width == 0)
-            view_width = 1;
-        if (view_height == 0)
-            view_height = 1;
-        
-        world.view.window_width = view_width;
-        world.view.window_height = view_height;
-        
-        if (source->field_of_view > 0.0f && source->near_plane > 0.0f && source->far_plane > source->near_plane)
-        {
-            float aspect = (float)view_width / (float)view_height;
-            float fov_radians = source->field_of_view * (3.14159265358979323846f / 180.0f);
-            world.view.projection_matrix = Matrix4Perspective(fov_radians, aspect, source->near_plane, source->far_plane);
-        }
-
-        Render_DrawWorld(renderer, &world);
-    }
-}
-
-
-
-
-
-
-
-
-
-
 // Draws one claimed frame slot into the output and publishes its result
 static void EngineRenderThread_ExecuteFrame(PrismEngine* engine, uint32_t slot_index, const RenderFrame* frame, bool is_redraw, uint32_t output_width, uint32_t output_height)
 {
@@ -919,14 +860,59 @@ static void EngineRenderThread_ExecuteFrame(PrismEngine* engine, uint32_t slot_i
     }
     else
     {
-        // Resize redraws replay an immutable snapshot at a new window size.
-        Render_Resize(engine->renderer, output_width, output_height);
-        EngineRenderThread_DrawResizedSnapshot(engine->renderer, frame, output_width, output_height);
-        Render_DrawOverlay(engine->renderer, &frame->retained_ui, output_width, output_height);
-        Render_DrawOverlay(engine->renderer, &frame->immediate_ui, output_width, output_height);
-        result.probe_result_count = Render_GetProbeResults(engine->renderer, result.probe_results, RENDER_FRAME_MAX_PROBES);
-        Render_GetStats(engine->renderer, &result.stats);
-        Render_Present(engine->renderer);
+        // Shallow copy with resized view projections; all other buffers remain immutable.
+        RenderFrame resized = *frame;
+        resized.width = output_width;
+        resized.height = output_height;
+        if (output_height > 0)
+            resized.camera_aspect = (float)output_width / (float)output_height;
+
+        RenderFrameView stack_views[RENDER_FRAME_MAX_VIEWS];
+        RenderFrameView* adjusted_views = stack_views;
+        uint32_t view_count = frame->view_count;
+        if (view_count > RENDER_FRAME_MAX_VIEWS)
+            adjusted_views = (RenderFrameView*)malloc(sizeof(RenderFrameView) * view_count);
+
+        if (adjusted_views)
+        {
+            for (uint32_t i = 0; i < view_count; i++)
+            {
+                adjusted_views[i] = frame->views[i];
+
+                uint32_t view_width = output_width;
+                uint32_t view_height = output_height;
+
+                if (frame->width > 0 && frame->views[i].view.window_width > 0)
+                    view_width = (uint32_t)(((uint64_t)frame->views[i].view.window_width * output_width) / frame->width);
+                
+                if (frame->height > 0 && frame->views[i].view.window_height > 0)
+                    view_height = (uint32_t)(((uint64_t)frame->views[i].view.window_height * output_height) / frame->height);
+                
+                if (view_width == 0) view_width = 1;
+                if (view_height == 0) view_height = 1;
+
+                adjusted_views[i].view.window_width = view_width;
+                adjusted_views[i].view.window_height = view_height;
+
+                if (adjusted_views[i].field_of_view > 0.0f && adjusted_views[i].near_plane > 0.0f && adjusted_views[i].far_plane > adjusted_views[i].near_plane)
+                {
+                    float aspect = (float)view_width / (float)view_height;
+                    float fov_radians = adjusted_views[i].field_of_view * (3.14159265358979323846f / 180.0f);
+                    adjusted_views[i].view.projection_matrix = Matrix4Perspective(fov_radians, aspect, adjusted_views[i].near_plane, adjusted_views[i].far_plane);
+                }
+            }
+
+            resized.views = adjusted_views;
+            resized.view_count = view_count;
+            Render_DrawFrame(engine->renderer, &resized, &result);
+
+            if (adjusted_views != stack_views)
+                free(adjusted_views);
+        }
+        else
+        {
+            Render_DrawFrame(engine->renderer, frame, &result);
+        }
     }
     
     RenderFrameQueue_CompleteRead(&engine->render_worker.frame_queue, slot_index, &result);
