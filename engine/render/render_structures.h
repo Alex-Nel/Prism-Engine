@@ -506,63 +506,6 @@ typedef struct RenderWorld
 
 
 
-typedef enum RenderCommandType
-{
-    RENDER_COMMAND_CREATE_MESH = 0,
-    RENDER_COMMAND_UPDATE_MESH,
-    RENDER_COMMAND_DESTROY_MESH,
-    RENDER_COMMAND_CREATE_TEXTURE,
-    RENDER_COMMAND_DESTROY_TEXTURE,
-    RENDER_COMMAND_CREATE_SHADER,
-    RENDER_COMMAND_DESTROY_SHADER,
-    RENDER_COMMAND_CREATE_MATERIAL,
-    RENDER_COMMAND_UPDATE_MATERIAL,
-    RENDER_COMMAND_DESTROY_MATERIAL,
-    RENDER_COMMAND_CREATE_ENVIRONMENT,
-    RENDER_COMMAND_DESTROY_ENVIRONMENT,
-    RENDER_COMMAND_RESIZE,
-    RENDER_COMMAND_SET_SETTINGS,
-    RENDER_COMMAND_GET_SETTINGS,
-    RENDER_COMMAND_SET_VSYNC,
-    RENDER_COMMAND_GET_PROBE_RESULTS
-} RenderCommandType;
-
-
-
-typedef struct RenderMeshUpdateCommand
-{
-    MeshHandle handle;
-    const RenderMeshUpdate* update;
-} RenderMeshUpdateCommand;
-
-
-
-typedef struct RenderMaterialUpdateCommand
-{
-    MaterialHandle handle;
-    const RenderMaterialDesc* desc;
-} RenderMaterialUpdateCommand;
-
-
-
-typedef struct RenderResizeCommand
-{
-    uint32_t width;
-    uint32_t height;
-} RenderResizeCommand;
-
-
-
-typedef struct RenderProbeResultsCommand
-{
-    RenderProbeResult* out;
-    uint32_t max_count;
-} RenderProbeResultsCommand;
-
-
-
-
-
 // Structure holding all renderer settings. Acts as the policy that the renderer uses
 typedef struct RendererSettings
 {

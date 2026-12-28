@@ -92,6 +92,9 @@ void RenderFrameQueue_RequestStop(RenderFrameQueue* queue);
 
 struct PrismEngine;
 
+// Wraps engine->renderer in a thread-forwarding proxy before systems cache the Renderer* pointer
+bool EngineRenderThread_WrapRenderer(struct PrismEngine* engine);
+
 // Starts the render worker and waits until it owns the graphics context
 bool EngineRenderThread_Start(struct PrismEngine* engine);
 

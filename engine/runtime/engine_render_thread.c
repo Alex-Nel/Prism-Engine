@@ -12,9 +12,65 @@ typedef void (*EngineRenderThreadWakeFunction)(void* user_data);
 
 
 
-// Runtime-owned synchronization state for forwarded renderer commands
+// Runtime-only command payloads for marshaling renderer calls to the render thread
+typedef enum RenderCommandType
+{
+    RENDER_COMMAND_CREATE_MESH = 0,
+    RENDER_COMMAND_UPDATE_MESH,
+    RENDER_COMMAND_DESTROY_MESH,
+    RENDER_COMMAND_CREATE_TEXTURE,
+    RENDER_COMMAND_DESTROY_TEXTURE,
+    RENDER_COMMAND_CREATE_SHADER,
+    RENDER_COMMAND_DESTROY_SHADER,
+    RENDER_COMMAND_CREATE_MATERIAL,
+    RENDER_COMMAND_UPDATE_MATERIAL,
+    RENDER_COMMAND_DESTROY_MATERIAL,
+    RENDER_COMMAND_CREATE_ENVIRONMENT,
+    RENDER_COMMAND_DESTROY_ENVIRONMENT,
+    RENDER_COMMAND_RESIZE,
+    RENDER_COMMAND_SET_SETTINGS,
+    RENDER_COMMAND_GET_SETTINGS,
+    RENDER_COMMAND_SET_VSYNC,
+    RENDER_COMMAND_GET_PROBE_RESULTS
+} RenderCommandType;
+
+
+
+typedef struct RenderMeshUpdateCommand
+{
+    MeshHandle handle;
+    const RenderMeshUpdate* update;
+} RenderMeshUpdateCommand;
+
+
+typedef struct RenderMaterialUpdateCommand
+{
+    MaterialHandle handle;
+    const RenderMaterialDesc* desc;
+} RenderMaterialUpdateCommand;
+
+
+typedef struct RenderResizeCommand
+{
+    uint32_t width;
+    uint32_t height;
+} RenderResizeCommand;
+
+
+typedef struct RenderProbeResultsCommand
+{
+    RenderProbeResult* out;
+    uint32_t max_count;
+} RenderProbeResultsCommand;
+
+
+
+
+
+// Runtime-owned synchronization state backing the thread-forwarding Renderer proxy
 typedef struct EngineRenderCommandDispatch
 {
+    Renderer* backend;
     PlatformMutex* mutex;
     PlatformCondition* command_complete;
     EngineRenderThreadWakeFunction wake;
@@ -39,10 +95,8 @@ typedef struct EngineRenderCommandDispatch
 
 
 
-// Reports whether the current platform thread owns direct backend access
-static bool EngineRenderCommand_HasDirectAccess(void* user_data)
+static bool EngineRenderCommand_IsOwner(EngineRenderCommandDispatch* dispatch)
 {
-    EngineRenderCommandDispatch* dispatch = (EngineRenderCommandDispatch*)user_data;
     if (!dispatch)
         return true;
 
@@ -62,10 +116,10 @@ static bool EngineRenderCommand_HasDirectAccess(void* user_data)
 
 
 
-// Forwards one renderer command to the render thread and waits for its result
-static bool EngineRenderCommand_Dispatch(void* user_data, RenderCommandType type, const void* input, void* output)
+// Forwards one renderer command to the render thread and waits for its result.
+// Returns false when called on the owner thread so the proxy invokes the backend directly.
+static bool EngineRenderCommand_Dispatch(EngineRenderCommandDispatch* dispatch, RenderCommandType type, const void* input, void* output)
 {
-    EngineRenderCommandDispatch* dispatch = (EngineRenderCommandDispatch*)user_data;
     if (!dispatch)
         return false;
 
@@ -133,40 +187,280 @@ static bool EngineRenderCommand_Dispatch(void* user_data, RenderCommandType type
 
 
 
+// --- Proxy Renderer V-Table (lives outside engine/render/) ---
 
-// Enables runtime-owned command forwarding for a renderer
-static bool EngineRenderCommand_Enable(Renderer* renderer, EngineRenderThreadWakeFunction wake, void* wake_user_data)
+static EngineRenderCommandDispatch* Proxy_Dispatch(Renderer* r)
 {
-    if (!renderer || renderer->command_dispatch_data)
-        return false;
+    return r ? (EngineRenderCommandDispatch*)r->backend_internal_data : NULL;
+}
 
-    EngineRenderCommandDispatch* dispatch = (EngineRenderCommandDispatch*)calloc(1, sizeof(EngineRenderCommandDispatch));
-    if (!dispatch)
-        return false;
-    
-    dispatch->mutex = Platform_CreateMutex();
-    dispatch->command_complete = Platform_CreateCondition();
-    if (!dispatch->mutex || !dispatch->command_complete)
-    {
-        if (dispatch->command_complete)
-            Platform_DestroyCondition(dispatch->command_complete);
-        if (dispatch->mutex)
-            Platform_DestroyMutex(dispatch->mutex);
-        
-        free(dispatch);
-        return false;
-    }
-    
-    dispatch->wake = wake;
-    dispatch->wake_user_data = wake_user_data;
-    if (renderer->GetSettings)
-    {
-        dispatch->cached_settings = renderer->GetSettings(renderer);
-        dispatch->cached_settings_valid = true;
-    }
 
-    Render_SetCommandDispatch(renderer, EngineRenderCommand_Dispatch, EngineRenderCommand_HasDirectAccess, dispatch);
-    return true;
+static void Proxy_Shutdown(Renderer* r)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (d && EngineRenderCommand_IsOwner(d))
+        Render_Shutdown(d->backend);
+}
+
+
+static void Proxy_Resize(Renderer* r, uint32_t width, uint32_t height)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (!d) return;
+    RenderResizeCommand cmd = {width, height};
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_RESIZE, &cmd, NULL))
+        Render_Resize(d->backend, width, height);
+}
+
+
+static void Proxy_Present(Renderer* r)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (d && EngineRenderCommand_IsOwner(d))
+        Render_Present(d->backend);
+}
+
+
+static void Proxy_SetVSync(Renderer* r, bool enabled)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (!d) return;
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_SET_VSYNC, &enabled, NULL))
+        Render_SetVSync(d->backend, enabled);
+}
+
+
+static bool Proxy_MakeCurrent(Renderer* r)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    return d ? Render_MakeCurrent(d->backend) : false;
+}
+
+
+static void Proxy_ReleaseCurrent(Renderer* r)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (d) Render_ReleaseCurrent(d->backend);
+}
+
+
+static MeshHandle Proxy_CreateMesh(Renderer* r, const RenderMeshDesc* desc)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    MeshHandle result = {0};
+    if (!d) return result;
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_CREATE_MESH, desc, &result))
+        result = Render_CreateMesh(d->backend, desc);
+    return result;
+}
+
+
+static void Proxy_UpdateMesh(Renderer* r, MeshHandle handle, const RenderMeshUpdate* update)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (!d) return;
+    RenderMeshUpdateCommand cmd = {handle, update};
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_UPDATE_MESH, &cmd, NULL))
+        Render_UpdateMesh(d->backend, handle, update);
+}
+
+
+static void Proxy_DestroyMesh(Renderer* r, MeshHandle mesh)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (!d) return;
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_DESTROY_MESH, &mesh, NULL))
+        Render_DestroyMesh(d->backend, mesh);
+}
+
+
+static TextureHandle Proxy_CreateTexture(Renderer* r, const RenderTextureDesc* desc)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    TextureHandle result = {0};
+    if (!d) return result;
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_CREATE_TEXTURE, desc, &result))
+        result = Render_CreateTexture(d->backend, desc);
+    return result;
+}
+
+
+static void Proxy_DestroyTexture(Renderer* r, TextureHandle texture)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (!d) return;
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_DESTROY_TEXTURE, &texture, NULL))
+        Render_DestroyTexture(d->backend, texture);
+}
+
+
+static ShaderHandle Proxy_CreateShader(Renderer* r, const RenderShaderDesc* desc)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    ShaderHandle result = {0};
+    if (!d) return result;
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_CREATE_SHADER, desc, &result))
+        result = Render_CreateShader(d->backend, desc);
+    return result;
+}
+
+
+static void Proxy_DestroyShader(Renderer* r, ShaderHandle shader)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (!d) return;
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_DESTROY_SHADER, &shader, NULL))
+        Render_DestroyShader(d->backend, shader);
+}
+
+
+static MaterialHandle Proxy_CreateMaterial(Renderer* r, const RenderMaterialDesc* desc)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    MaterialHandle result = {0};
+    if (!d) return result;
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_CREATE_MATERIAL, desc, &result))
+        result = Render_CreateMaterial(d->backend, desc);
+    return result;
+}
+
+
+static void Proxy_UpdateMaterial(Renderer* r, MaterialHandle handle, const RenderMaterialDesc* desc)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (!d) return;
+    RenderMaterialUpdateCommand cmd = {handle, desc};
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_UPDATE_MATERIAL, &cmd, NULL))
+        Render_UpdateMaterial(d->backend, handle, desc);
+}
+
+
+static void Proxy_DestroyMaterial(Renderer* r, MaterialHandle handle)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (!d) return;
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_DESTROY_MATERIAL, &handle, NULL))
+        Render_DestroyMaterial(d->backend, handle);
+}
+
+
+static EnvironmentMapHandle Proxy_CreateEnvironmentMap(Renderer* r, const RenderEnvironmentMapDesc* desc)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    EnvironmentMapHandle result = {0};
+    if (!d) return result;
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_CREATE_ENVIRONMENT, desc, &result))
+        result = Render_CreateEnvironmentMap(d->backend, desc);
+    return result;
+}
+
+
+static void Proxy_DestroyEnvironmentMap(Renderer* r, EnvironmentMapHandle handle)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (!d) return;
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_DESTROY_ENVIRONMENT, &handle, NULL))
+        Render_DestroyEnvironmentMap(d->backend, handle);
+}
+
+
+static RenderTargetHandle Proxy_CreateRenderTarget(Renderer* r, uint32_t width, uint32_t height)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    RenderTargetHandle invalid = {0};
+    return (d && EngineRenderCommand_IsOwner(d)) ? Render_CreateRenderTarget(d->backend, width, height) : invalid;
+}
+
+
+static void Proxy_ResizeRenderTarget(Renderer* r, RenderTargetHandle target, uint32_t width, uint32_t height)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (d && EngineRenderCommand_IsOwner(d))
+        Render_ResizeRenderTarget(d->backend, target, width, height);
+}
+
+
+static void Proxy_DestroyRenderTarget(Renderer* r, RenderTargetHandle target)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (d && EngineRenderCommand_IsOwner(d))
+        Render_DestroyRenderTarget(d->backend, target);
+}
+
+
+static uintptr_t Proxy_GetRenderTargetTexture(Renderer* r, RenderTargetHandle target)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    return d ? Render_GetRenderTargetTexture(d->backend, target) : 0;
+}
+
+
+static void Proxy_DrawWorld(Renderer* r, const RenderWorld* world)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (d && EngineRenderCommand_IsOwner(d))
+        Render_DrawWorld(d->backend, world);
+}
+
+
+static void Proxy_DrawFrame(Renderer* r, const RenderFrame* frame, RenderFrameResult* out_result)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (d && EngineRenderCommand_IsOwner(d))
+        Render_DrawFrame(d->backend, frame, out_result);
+}
+
+
+static uint32_t Proxy_GetProbeResults(Renderer* r, RenderProbeResult* out, uint32_t max_count)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    uint32_t count = 0;
+    if (!d) return 0;
+    RenderProbeResultsCommand cmd = {out, max_count};
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_GET_PROBE_RESULTS, &cmd, &count))
+        count = Render_GetProbeResults(d->backend, out, max_count);
+    return count;
+}
+
+
+static void Proxy_GetStats(Renderer* r, RenderStats* out)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (d) Render_GetStats(d->backend, out);
+}
+
+
+static void Proxy_DrawOverlay(Renderer* r, const OverlayDrawList* list, uint32_t width, uint32_t height)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (d && EngineRenderCommand_IsOwner(d))
+        Render_DrawOverlay(d->backend, list, width, height);
+}
+
+
+static void Proxy_SetSettings(Renderer* r, const RendererSettings* settings)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    if (!d || !settings) return;
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_SET_SETTINGS, settings, NULL))
+    {
+        Render_SetSettings(d->backend, settings);
+        Platform_LockMutex(d->mutex);
+        d->cached_settings = Render_GetSettings(d->backend);
+        d->cached_settings_valid = true;
+        Platform_UnlockMutex(d->mutex);
+    }
+}
+
+
+static RendererSettings Proxy_GetSettings(Renderer* r)
+{
+    EngineRenderCommandDispatch* d = Proxy_Dispatch(r);
+    RendererSettings result = {0};
+    if (!d) return result;
+    if (!EngineRenderCommand_Dispatch(d, RENDER_COMMAND_GET_SETTINGS, NULL, &result))
+        result = Render_GetSettings(d->backend);
+    return result;
 }
 
 
@@ -179,13 +473,11 @@ static bool EngineRenderCommand_Enable(Renderer* renderer, EngineRenderThreadWak
 
 
 // Records which platform thread exclusively owns backend rendering calls
-static void EngineRenderCommand_SetOwner(Renderer* renderer, uint64_t thread_id)
+static void EngineRenderCommand_SetOwner(EngineRenderCommandDispatch* dispatch, uint64_t thread_id)
 {
-    if (!renderer || !renderer->command_dispatch_data)
+    if (!dispatch)
         return;
 
-    EngineRenderCommandDispatch* dispatch = (EngineRenderCommandDispatch*)renderer->command_dispatch_data;
-    
     Platform_LockMutex(dispatch->mutex);
     dispatch->render_thread_id = thread_id;
     Platform_UnlockMutex(dispatch->mutex);
@@ -200,13 +492,13 @@ static void EngineRenderCommand_SetOwner(Renderer* renderer, uint64_t thread_id)
 
 
 
-// Executes one pending forwarded renderer command on the render thread
-static bool EngineRenderCommand_ProcessPending(Renderer* renderer)
+// Executes one pending forwarded renderer command directly on the backend
+static bool EngineRenderCommand_ProcessPending(EngineRenderCommandDispatch* dispatch)
 {
-    if (!renderer || !renderer->command_dispatch_data)
+    if (!dispatch || !dispatch->backend)
         return false;
 
-    EngineRenderCommandDispatch* dispatch = (EngineRenderCommandDispatch*)renderer->command_dispatch_data;
+    Renderer* backend = dispatch->backend;
 
     Platform_LockMutex(dispatch->mutex);
     if (!dispatch->pending)
@@ -225,87 +517,84 @@ static bool EngineRenderCommand_ProcessPending(Renderer* renderer)
     switch (type)
     {
         case RENDER_COMMAND_CREATE_MESH:
-            *(MeshHandle*)output = renderer->CreateMesh(renderer, (const RenderMeshDesc*)input);
+            *(MeshHandle*)output = Render_CreateMesh(backend, (const RenderMeshDesc*)input);
             break;
         case RENDER_COMMAND_UPDATE_MESH:
         {
             const RenderMeshUpdateCommand* command = (const RenderMeshUpdateCommand*)input;
-            renderer->UpdateMesh(renderer, command->handle, command->update);
+            Render_UpdateMesh(backend, command->handle, command->update);
             break;
         }
         case RENDER_COMMAND_DESTROY_MESH:
-            renderer->DestroyMesh(renderer, *(const MeshHandle*)input);
+            Render_DestroyMesh(backend, *(const MeshHandle*)input);
             break;
 
 
         case RENDER_COMMAND_CREATE_TEXTURE:
-            *(TextureHandle*)output = renderer->CreateTexture(renderer, (const RenderTextureDesc*)input);
+            *(TextureHandle*)output = Render_CreateTexture(backend, (const RenderTextureDesc*)input);
             break;
         case RENDER_COMMAND_DESTROY_TEXTURE:
-            renderer->DestroyTexture(renderer, *(const TextureHandle*)input);
+            Render_DestroyTexture(backend, *(const TextureHandle*)input);
             break;
 
 
         case RENDER_COMMAND_CREATE_SHADER:
-            *(ShaderHandle*)output = renderer->CreateShader(renderer, (const RenderShaderDesc*)input);
+            *(ShaderHandle*)output = Render_CreateShader(backend, (const RenderShaderDesc*)input);
             break;
         case RENDER_COMMAND_DESTROY_SHADER:
-            renderer->DestroyShader(renderer, *(const ShaderHandle*)input);
+            Render_DestroyShader(backend, *(const ShaderHandle*)input);
             break;
 
 
         case RENDER_COMMAND_CREATE_MATERIAL:
-            *(MaterialHandle*)output = renderer->CreateMaterial(renderer, (const RenderMaterialDesc*)input);
+            *(MaterialHandle*)output = Render_CreateMaterial(backend, (const RenderMaterialDesc*)input);
             break;
         case RENDER_COMMAND_UPDATE_MATERIAL:
         {
             const RenderMaterialUpdateCommand* command = (const RenderMaterialUpdateCommand*)input;
-            renderer->UpdateMaterial(renderer, command->handle, command->desc);
+            Render_UpdateMaterial(backend, command->handle, command->desc);
             break;
         }
         case RENDER_COMMAND_DESTROY_MATERIAL:
-            renderer->DestroyMaterial(renderer, *(const MaterialHandle*)input);
+            Render_DestroyMaterial(backend, *(const MaterialHandle*)input);
             break;
 
 
         case RENDER_COMMAND_CREATE_ENVIRONMENT:
-            *(EnvironmentMapHandle*)output =
-                renderer->CreateEnvironmentMap(renderer, (const RenderEnvironmentMapDesc*)input);
+            *(EnvironmentMapHandle*)output = Render_CreateEnvironmentMap(backend, (const RenderEnvironmentMapDesc*)input);
             break;
         case RENDER_COMMAND_DESTROY_ENVIRONMENT:
-            renderer->DestroyEnvironmentMap(renderer, *(const EnvironmentMapHandle*)input);
+            Render_DestroyEnvironmentMap(backend, *(const EnvironmentMapHandle*)input);
             break;
 
 
         case RENDER_COMMAND_RESIZE:
         {
             const RenderResizeCommand* command = (const RenderResizeCommand*)input;
-            renderer->Resize(renderer, command->width, command->height);
+            Render_Resize(backend, command->width, command->height);
             break;
         }
         case RENDER_COMMAND_SET_SETTINGS:
-            renderer->SetSettings(renderer, (const RendererSettings*)input);
+            Render_SetSettings(backend, (const RendererSettings*)input);
             break;
         case RENDER_COMMAND_GET_SETTINGS:
-            *(RendererSettings*)output = renderer->GetSettings(renderer);
+            *(RendererSettings*)output = Render_GetSettings(backend);
             break;
         case RENDER_COMMAND_SET_VSYNC:
-            renderer->SetVSync(renderer, *(const bool*)input);
+            Render_SetVSync(backend, *(const bool*)input);
             break;
         case RENDER_COMMAND_GET_PROBE_RESULTS:
         {
             const RenderProbeResultsCommand* command = (const RenderProbeResultsCommand*)input;
-            *(uint32_t*)output =
-                renderer->GetProbeResults(renderer, command->out, command->max_count);
+            *(uint32_t*)output = Render_GetProbeResults(backend, command->out, command->max_count);
             break;
         }
     }
 
-    // Publish any result and release the waiting caller.
     Platform_LockMutex(dispatch->mutex);
-    if (refresh_settings && renderer->GetSettings)
+    if (refresh_settings && backend->GetSettings)
     {
-        dispatch->cached_settings = renderer->GetSettings(renderer);
+        dispatch->cached_settings = Render_GetSettings(backend);
         dispatch->cached_settings_valid = true;
     }
     
@@ -327,27 +616,138 @@ static bool EngineRenderCommand_ProcessPending(Renderer* renderer)
 
 
 
-// Stops command forwarding and releases its runtime synchronization state
-static void EngineRenderCommand_Disable(Renderer* renderer)
+// Wakes and drains all blocked callers before the worker shuts down the backend
+static void EngineRenderCommand_SignalStopping(EngineRenderCommandDispatch* dispatch)
 {
-    if (!renderer || !renderer->command_dispatch_data)
+    if (!dispatch)
         return;
 
-    EngineRenderCommandDispatch* dispatch = (EngineRenderCommandDispatch*)renderer->command_dispatch_data;
-    
     Platform_LockMutex(dispatch->mutex);
     dispatch->stopping = true;
     Platform_BroadcastCondition(dispatch->command_complete);
     while (dispatch->active_callers > 0)
         Platform_WaitCondition(dispatch->command_complete, dispatch->mutex);
     Platform_UnlockMutex(dispatch->mutex);
-    
-    Render_ClearCommandDispatch(renderer);
-    Platform_DestroyCondition(dispatch->command_complete);
-    Platform_DestroyMutex(dispatch->mutex);
-    
-    free(dispatch);
 }
+
+
+
+
+
+
+
+
+
+
+// Destroys the proxy Renderer and its synchronization state (call after the worker has joined)
+static void EngineRenderCommand_DestroyProxy(Renderer* proxy)
+{
+    if (!proxy)
+        return;
+
+    EngineRenderCommandDispatch* dispatch = Proxy_Dispatch(proxy);
+    if (dispatch)
+    {
+        EngineRenderCommand_SignalStopping(dispatch);
+        Platform_DestroyCondition(dispatch->command_complete);
+        Platform_DestroyMutex(dispatch->mutex);
+        free(dispatch);
+    }
+
+    free(proxy);
+}
+
+
+
+
+
+
+
+
+
+
+// Wraps engine->renderer in a thread-forwarding proxy before systems cache the Renderer* pointer
+bool EngineRenderThread_WrapRenderer(PrismEngine* engine)
+{
+    if (!engine || !engine->renderer)
+        return false;
+
+    // Already wrapped
+    if (engine->render_worker.backend_renderer)
+        return true;
+
+    Renderer* backend = engine->renderer;
+    Renderer* proxy = (Renderer*)calloc(1, sizeof(Renderer));
+    EngineRenderCommandDispatch* dispatch = (EngineRenderCommandDispatch*)calloc(1, sizeof(EngineRenderCommandDispatch));
+    if (!proxy || !dispatch)
+    {
+        free(proxy);
+        free(dispatch);
+        return false;
+    }
+
+    dispatch->backend = backend;
+    dispatch->mutex = Platform_CreateMutex();
+    dispatch->command_complete = Platform_CreateCondition();
+    if (!dispatch->mutex || !dispatch->command_complete)
+    {
+        if (dispatch->command_complete)
+            Platform_DestroyCondition(dispatch->command_complete);
+        if (dispatch->mutex)
+            Platform_DestroyMutex(dispatch->mutex);
+        free(dispatch);
+        free(proxy);
+        return false;
+    }
+
+    // Calling thread owns direct backend access until the render worker takes over
+    dispatch->render_thread_id = Platform_GetCurrentThreadID();
+    if (backend->GetSettings)
+    {
+        dispatch->cached_settings = Render_GetSettings(backend);
+        dispatch->cached_settings_valid = true;
+    }
+
+    proxy->api = backend->api;
+    proxy->backend_internal_data = dispatch;
+
+    proxy->Shutdown = Proxy_Shutdown;
+    proxy->Resize = Proxy_Resize;
+    proxy->Present = Proxy_Present;
+    proxy->SetVSync = Proxy_SetVSync;
+    proxy->MakeCurrent = backend->MakeCurrent ? Proxy_MakeCurrent : NULL;
+    proxy->ReleaseCurrent = backend->ReleaseCurrent ? Proxy_ReleaseCurrent : NULL;
+
+    proxy->CreateMesh = Proxy_CreateMesh;
+    proxy->UpdateMesh = Proxy_UpdateMesh;
+    proxy->DestroyMesh = Proxy_DestroyMesh;
+    proxy->CreateTexture = Proxy_CreateTexture;
+    proxy->DestroyTexture = Proxy_DestroyTexture;
+    proxy->CreateShader = Proxy_CreateShader;
+    proxy->DestroyShader = Proxy_DestroyShader;
+    proxy->CreateMaterial = Proxy_CreateMaterial;
+    proxy->UpdateMaterial = Proxy_UpdateMaterial;
+    proxy->DestroyMaterial = Proxy_DestroyMaterial;
+    proxy->CreateEnvironmentMap = Proxy_CreateEnvironmentMap;
+    proxy->DestroyEnvironmentMap = Proxy_DestroyEnvironmentMap;
+    proxy->CreateRenderTarget = Proxy_CreateRenderTarget;
+    proxy->ResizeRenderTarget = Proxy_ResizeRenderTarget;
+    proxy->DestroyRenderTarget = Proxy_DestroyRenderTarget;
+    proxy->GetRenderTargetTexture = Proxy_GetRenderTargetTexture;
+
+    proxy->DrawWorld = Proxy_DrawWorld;
+    proxy->DrawFrame = Proxy_DrawFrame;
+    proxy->GetProbeResults = Proxy_GetProbeResults;
+    proxy->GetStats = Proxy_GetStats;
+    proxy->DrawOverlay = Proxy_DrawOverlay;
+    proxy->SetSettings = Proxy_SetSettings;
+    proxy->GetSettings = Proxy_GetSettings;
+
+    engine->render_worker.backend_renderer = backend;
+    engine->renderer = proxy;
+    return true;
+}
+
 
 
 
@@ -846,17 +1246,17 @@ static void EngineRenderThread_Wake(void* user_data)
 
 
 // Draws one claimed frame slot into the output and publishes its result
-static void EngineRenderThread_ExecuteFrame(PrismEngine* engine, uint32_t slot_index, const RenderFrame* frame, bool is_redraw, uint32_t output_width, uint32_t output_height)
+static void EngineRenderThread_ExecuteFrame(PrismEngine* engine, Renderer* renderer, uint32_t slot_index, const RenderFrame* frame, bool is_redraw, uint32_t output_width, uint32_t output_height)
 {
     RenderFrameResult result = {0};
     result.frame_id = frame->frame_id;
 
     if (engine->host.output_target.id != 0)
-        Render_ResizeRenderTarget(engine->renderer, engine->host.output_target, output_width, output_height);
+        Render_ResizeRenderTarget(renderer, engine->host.output_target, output_width, output_height);
     
     if (!is_redraw)
     {
-        Render_DrawFrame(engine->renderer, frame, &result);
+        Render_DrawFrame(renderer, frame, &result);
     }
     else
     {
@@ -904,14 +1304,14 @@ static void EngineRenderThread_ExecuteFrame(PrismEngine* engine, uint32_t slot_i
 
             resized.views = adjusted_views;
             resized.view_count = view_count;
-            Render_DrawFrame(engine->renderer, &resized, &result);
+            Render_DrawFrame(renderer, &resized, &result);
 
             if (adjusted_views != stack_views)
                 free(adjusted_views);
         }
         else
         {
-            Render_DrawFrame(engine->renderer, frame, &result);
+            Render_DrawFrame(renderer, frame, &result);
         }
     }
     
@@ -927,16 +1327,19 @@ static void EngineRenderThread_ExecuteFrame(PrismEngine* engine, uint32_t slot_i
 
 
 
-// Owns the graphics context and consumes submitted frames and renderer commands
+// Owns the graphics context and consumes submitted frames and renderer commands directly on the backend
 static int EngineRenderThread_Main(void* user_data)
 {
     PrismEngine* engine = (PrismEngine*)user_data;
-    if (!engine || !engine->renderer)
+    if (!engine || !engine->render_worker.backend_renderer)
         return -1;
 
+    Renderer* backend = engine->render_worker.backend_renderer;
+    EngineRenderCommandDispatch* dispatch = Proxy_Dispatch(engine->renderer);
+
     // Transfer the renderer context to this worker before accepting any work.
-    EngineRenderCommand_SetOwner(engine->renderer, Platform_GetCurrentThreadID());
-    bool context_ready = Render_MakeCurrent(engine->renderer);
+    EngineRenderCommand_SetOwner(dispatch, Platform_GetCurrentThreadID());
+    bool context_ready = Render_MakeCurrent(backend);
     
     Platform_LockMutex(engine->render_worker.start_mutex);
     engine->render_worker.is_ready = context_ready;
@@ -958,20 +1361,20 @@ static int EngineRenderThread_Main(void* user_data)
 
         if (RenderFrameQueue_WaitRead(&engine->render_worker.frame_queue, &slot_index, &frame, &is_redraw, &output_width, &output_height))
         {
-            EngineRenderThread_ExecuteFrame(engine, slot_index, frame, is_redraw, output_width, output_height);
+            EngineRenderThread_ExecuteFrame(engine, backend, slot_index, frame, is_redraw, output_width, output_height);
             continue;
         }
 
         // A wake without a frame means a synchronous resource/settings call is waiting.
-        while (EngineRenderCommand_ProcessPending(engine->renderer)) { }
+        while (EngineRenderCommand_ProcessPending(dispatch)) { }
 
         if (RenderFrameQueue_IsStopping(&engine->render_worker.frame_queue))
             break;
     }
 
-    // GPU-side teardown must happen before this thread releases its context.
-    EngineRenderCommand_Disable(engine->renderer);
-    Render_Shutdown(engine->renderer);
+    // Wake any waiting callers before tearing down the backend on its owner thread.
+    EngineRenderCommand_SignalStopping(dispatch);
+    Render_Shutdown(backend);
     
     return 0;
 }
@@ -991,16 +1394,21 @@ bool EngineRenderThread_Start(PrismEngine* engine)
     if (!engine || !engine->renderer)
         return false;
 
+    if (!EngineRenderThread_WrapRenderer(engine))
+        return false;
+
     engine->render_worker.start_mutex = Platform_CreateMutex();
     engine->render_worker.start_condition = Platform_CreateCondition();
     if (!engine->render_worker.start_mutex || !engine->render_worker.start_condition)
         return false;
     
-    // Install runtime dispatch before the main thread gives up the context.
-    if (!EngineRenderCommand_Enable(engine->renderer, EngineRenderThread_Wake, engine))
-        return false;
+    EngineRenderCommandDispatch* dispatch = Proxy_Dispatch(engine->renderer);
+    Platform_LockMutex(dispatch->mutex);
+    dispatch->wake = EngineRenderThread_Wake;
+    dispatch->wake_user_data = engine;
+    Platform_UnlockMutex(dispatch->mutex);
     
-    Render_ReleaseCurrent(engine->renderer);
+    Render_ReleaseCurrent(engine->render_worker.backend_renderer);
     engine->render_worker.thread = Platform_CreateThread(EngineRenderThread_Main, "PrismRender", engine);
     if (!engine->render_worker.thread)
         return false;
@@ -1039,11 +1447,22 @@ void EngineRenderThread_Stop(PrismEngine* engine)
         engine->render_worker.thread = NULL;
     }
     
-    // If startup failed, reclaim and destroy the renderer from the main thread.
-    if (engine->renderer && !worker_owned_renderer)
+    if (engine->render_worker.backend_renderer)
     {
-        EngineRenderCommand_Disable(engine->renderer);
-        Render_MakeCurrent(engine->renderer);
+        Renderer* backend = engine->render_worker.backend_renderer;
+
+        // If startup failed before the worker took ownership, reclaim and destroy on the main thread.
+        if (!worker_owned_renderer)
+        {
+            Render_MakeCurrent(backend);
+            Render_Shutdown(backend);
+        }
+
+        EngineRenderCommand_DestroyProxy(engine->renderer);
+        engine->render_worker.backend_renderer = NULL;
+    }
+    else if (engine->renderer && !worker_owned_renderer)
+    {
         Render_Shutdown(engine->renderer);
     }
 
@@ -1135,6 +1554,6 @@ bool EngineRenderThread_RenderInline(PrismEngine* engine)
     if (!RenderFrameQueue_WaitRead(&engine->render_worker.frame_queue, &slot_index, &frame, &is_redraw, &output_width, &output_height))
         return false;
     
-    EngineRenderThread_ExecuteFrame(engine, slot_index, frame, is_redraw, output_width, output_height);
+    EngineRenderThread_ExecuteFrame(engine, engine->renderer, slot_index, frame, is_redraw, output_width, output_height);
     return true;
 }

@@ -29,6 +29,7 @@ typedef struct EngineModalState
 typedef struct RenderWorkerState
 {
     RenderFrameQueue frame_queue;
+    Renderer* backend_renderer; // Owned single-threaded backend when engine->renderer is wrapped by the runtime proxy
     uint64_t frame_counter;
     uint64_t last_applied_frame;
     RenderStats latest_stats;

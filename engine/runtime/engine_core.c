@@ -115,6 +115,14 @@ static bool Engine_InitFrameHandoff(PrismEngine* engine, bool start_render_threa
 // Initializes every system that runs after the renderer exists. Shuts the engine down on failure
 bool Engine_InitSystems(PrismEngine* engine, bool init_ui, bool start_render_thread)
 {
+    // Wrap the backend before UI/AssetManager cache engine->renderer so all callers share the proxy
+    if (start_render_thread && !EngineRenderThread_WrapRenderer(engine))
+    {
+        Log_Error("Failed to initialize render command proxy.");
+        Engine_Shutdown(engine);
+        return false;
+    }
+    
     Engine_ApplyDefaultRenderSettings(engine);
 
     // UI must be initialized before the graphics context moves to the render thread
