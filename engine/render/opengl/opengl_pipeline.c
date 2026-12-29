@@ -501,102 +501,6 @@ static uint32_t OpenGL_EnvSkyboxTextureId(OpenGL_Backend* internal, EnvironmentM
 
 
 
-// Applies a material
-static void OpenGL_ApplyMaterial(OpenGL_Backend* internal, GLuint program, MaterialHandle handle, Color instance_color, bool gbuffer_tint, bool bind_material_state)
-{
-    if (bind_material_state)
-    {
-        const GLMaterial* mat = OpenGL_GetMaterial(internal, handle);
-        TextureHandle albedo = {0};
-        TextureHandle normal = {0};
-        TextureHandle metallic = {0};
-        TextureHandle roughness = {0};
-        TextureHandle ao = {0};
-        float metallic_factor = 0.0f;
-        float roughness_factor = 0.5f;
-        
-        if (mat)
-        {
-            albedo = mat->albedo;
-            normal = mat->normal;
-            metallic = mat->metallic;
-            roughness = mat->roughness;
-            ao = mat->ao;
-            metallic_factor = mat->properties.metallic_factor;
-            roughness_factor = mat->properties.roughness_factor;
-        }
-
-        glActiveTexture(GL_TEXTURE0);
-        bool valid_albedo = OpenGL_TextureValid(internal, albedo);
-        glBindTexture(GL_TEXTURE_2D, valid_albedo ? internal->texture_pool[albedo.id].id : internal->texture_pool[1].id);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, "u_Material.albedoMap"), 0);
-        if (!gbuffer_tint)
-            glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, "u_Material.diffuse"), 0);
-
-        bool valid_normal = OpenGL_TextureValid(internal, normal);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, "u_Material.hasNormalMap"), valid_normal ? 1 : 0);
-        glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, valid_normal ? internal->texture_pool[normal.id].id : internal->texture_pool[2].id);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, "u_Material.normalMap"), 1);
-
-        bool valid_metallic = OpenGL_TextureValid(internal, metallic);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, "u_Material.hasMetallicMap"), valid_metallic ? 1 : 0);
-        glActiveTexture(GL_TEXTURE2);
-        glBindTexture(GL_TEXTURE_2D, valid_metallic ? internal->texture_pool[metallic.id].id : internal->texture_pool[3].id);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, "u_Material.metallicMap"), 2);
-
-        bool valid_roughness = OpenGL_TextureValid(internal, roughness);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, "u_Material.hasRoughnessMap"), valid_roughness ? 1 : 0);
-        glActiveTexture(GL_TEXTURE3);
-        glBindTexture(GL_TEXTURE_2D, valid_roughness ? internal->texture_pool[roughness.id].id : internal->texture_pool[1].id);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, "u_Material.roughnessMap"), 3);
-
-        bool valid_ao = OpenGL_TextureValid(internal, ao);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, "u_Material.hasAOMap"), valid_ao ? 1 : 0);
-        glActiveTexture(GL_TEXTURE4);
-        glBindTexture(GL_TEXTURE_2D, valid_ao ? internal->texture_pool[ao.id].id : internal->texture_pool[1].id);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, "u_Material.aoMap"), 4);
-
-
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, "u_Material.metallicFactor"), metallic_factor);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, "u_Material.roughnessFactor"), roughness_factor);
-    }
-
-
-    const char* tint_name = gbuffer_tint ? "u_Material.albedoTint" : "u_Material.tint";
-    glUniform3fv(OpenGL_GetCachedUniformLocation(internal, program, tint_name), 1, (float*)&instance_color);
-
-    // Kept separate from the vec3 tint so custom forward shaders without it keep working
-    if (!gbuffer_tint)
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, "u_Material.tintAlpha"), instance_color.a);
-}
-
-
-
-
-
-
-
-
-
-
-// Binds the SSAO result (or a white fallback when SSAO is disabled).
-void OpenGL_BindSSAOTexture(OpenGL_Backend* internal, GLuint program)
-{
-    GLint ssao_loc = OpenGL_GetCachedUniformLocation(internal, program, "ssaoMap");
-    if (ssao_loc == -1)
-        return;
-
-    glUniform1i(ssao_loc, 5);
-    glActiveTexture(GL_TEXTURE5);
-    glBindTexture(GL_TEXTURE_2D, internal->state.settings.enable_ssao ? internal->ssao.ssaoColorBufferBlur : internal->ssao.fallbackWhiteTexture);
-}
-
-
-
-
-
-
 
 
 
@@ -622,64 +526,6 @@ static void OpenGL_ApplyCascadeResult(RenderState* state, const ShadowCascadeRes
         state->cascade_splits[i - 1] = result->cascade_splits[i - 1];
 
     state->cascade_blend_fraction = result->cascade_blend_fraction;
-}
-
-
-
-
-
-
-
-
-
-
-// Uploads cascaded shadow-map uniforms to a lit shader program.
-void OpenGL_UploadShadowUniforms(OpenGL_Backend* internal, GLuint program, const RenderState* state)
-{
-    bool shadows_enabled = state->settings.enable_shadows;
-    GLint loc = OpenGL_GetCachedUniformLocation(internal, program, "u_LightSpaceMatrices");
-    if (loc != -1)
-    {
-        Matrix4 gl_matrices[MAX_SHADOW_CASCADES];
-        for (uint32_t i = 0; i < state->shadow_cascade_count; i++)
-            gl_matrices[i] = OpenGL_ProjectionToGL(state->light_space_matrices[i]);
-        glUniformMatrix4fv(loc, (GLsizei)state->shadow_cascade_count, GL_FALSE, (float*)gl_matrices);
-    }
-
-    loc = OpenGL_GetCachedUniformLocation(internal, program, "u_ShadowCascadeCount");
-    if (loc != -1)
-        glUniform1i(loc, shadows_enabled ? (GLint)state->shadow_cascade_count : 0);
-
-    loc = OpenGL_GetCachedUniformLocation(internal, program, "u_ShadowTexelSizes");
-    if (loc != -1)
-        glUniform1fv(loc, (GLsizei)state->shadow_cascade_count, state->shadow_texel_world_sizes);
-
-    if (state->shadow_cascade_count > 1)
-    {
-        loc = OpenGL_GetCachedUniformLocation(internal, program, "u_CascadeSplits");
-        if (loc != -1)
-            glUniform1fv(loc, (GLsizei)(state->shadow_cascade_count - 1), state->cascade_splits);
-        
-        loc = OpenGL_GetCachedUniformLocation(internal, program, "u_ShadowCameraNear");
-        if (loc != -1)
-            glUniform1f(loc, state->shadow_camera_near);
-
-        loc = OpenGL_GetCachedUniformLocation(internal, program, "u_CascadeBlendFraction");
-        if (loc != -1)
-            glUniform1f(loc, state->cascade_blend_fraction);
-    }
-
-    loc = OpenGL_GetCachedUniformLocation(internal, program, "u_CameraForward");
-    if (loc != -1)
-        glUniform3fv(loc, 1, (float*)&state->camera_forward);
-
-    loc = OpenGL_GetCachedUniformLocation(internal, program, "u_ShadowMaxDistance");
-    if (loc != -1)
-    {
-        // If there are no directional lights, fallback to a safe 200.0f units
-        float max_dist = (state->dir_light_count > 0) ? state->dir_lights[0].shadow_max_distance : 200.0f;
-        glUniform1f(loc, max_dist);
-    }
 }
 
 
@@ -1252,162 +1098,6 @@ void OpenGL_BindOutputFramebuffer(OpenGL_Backend* internal)
 
 
 
-// Uploads generic renderer uniforms
-void OpenGL_UploadCommonUniforms(OpenGL_Backend* internal, GLuint program, const RenderState* state)
-{
-    GLint gamma_loc = OpenGL_GetCachedUniformLocation(internal, program, "u_Gamma");
-    if (gamma_loc != -1)
-        glUniform1f(gamma_loc, state->settings.gamma > 0.01f ? state->settings.gamma : 2.2f);
-
-    GLint exp_loc = OpenGL_GetCachedUniformLocation(internal, program, "u_Exposure");
-    if (exp_loc != -1)
-        glUniform1f(exp_loc, state->settings.exposure > 0.001f ? state->settings.exposure : 1.0f);
-
-    GLint ambient_color_loc = OpenGL_GetCachedUniformLocation(internal, program, "u_GlobalAmbientColor");
-    if (ambient_color_loc != -1)
-        glUniform3fv(ambient_color_loc, 1, (float*)&state->global_ambient_color);
-
-    GLint ambient_int_loc = OpenGL_GetCachedUniformLocation(internal, program, "u_GlobalAmbientIllumination");
-    if (ambient_int_loc != -1)
-        glUniform1f(ambient_int_loc, state->global_ambient_illumination);
-}
-
-
-
-
-
-
-
-
-
-
-// Extracts the string formatting for lights
-void OpenGL_UploadLightUniforms(OpenGL_Backend* internal, GLuint program, const RenderState* state)
-{
-    OpenGL_UploadCommonUniforms(internal, program, state);
-    char uniform_name[64];
-    bool shadows_enabled = state->settings.enable_shadows;
-
-    // --- Upload Directional Lights ---
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, "u_DirLightCount"), state->dir_light_count);
-    for (uint32_t j = 0; j < state->dir_light_count; j++)
-    {
-        const DirectionalLightData* dl = &state->dir_lights[j];
-        sprintf(uniform_name, "u_DirLights[%d].direction", j);
-        glUniform3fv(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), 1, (float*)&dl->direction);
-        sprintf(uniform_name, "u_DirLights[%d].color", j);
-        glUniform3fv(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), 1, (float*)&dl->color);
-        sprintf(uniform_name, "u_DirLights[%d].intensity", j);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), dl->intensity);
-        sprintf(uniform_name, "u_DirLights[%d].ambientStrength", j); 
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), dl->ambient_strength);
-        sprintf(uniform_name, "u_DirLights[%d].castsShadows", j);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), (shadows_enabled && dl->casts_shadows) ? 1 : 0);
-    }
-
-
-    // --- Upload Point Lights ---
-    uint32_t forward_point_count = state->point_light_count;
-    if (forward_point_count > OPENGL_FORWARD_MAX_POINT_LIGHTS)
-        forward_point_count = OPENGL_FORWARD_MAX_POINT_LIGHTS;
-
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, "u_PointLightCount"), forward_point_count);
-
-    for (uint32_t j = 0; j < forward_point_count; j++)
-    {
-        const PointLightData* pl = &state->point_lights[j];
-        sprintf(uniform_name, "u_PointLights[%d].position", j);
-        glUniform3fv(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), 1, (float*)&pl->position);
-        sprintf(uniform_name, "u_PointLights[%d].color", j);
-        glUniform3fv(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), 1, (float*)&pl->color);
-        sprintf(uniform_name, "u_PointLights[%d].intensity", j);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), pl->intensity);
-        sprintf(uniform_name, "u_PointLights[%d].constant", j);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), pl->constant);
-        sprintf(uniform_name, "u_PointLights[%d].linear", j);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), pl->linear);
-        sprintf(uniform_name, "u_PointLights[%d].quadratic", j);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), pl->quadratic);
-        sprintf(uniform_name, "u_PointLights[%d].castsShadows", j);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), (shadows_enabled && pl->casts_shadows) ? 1 : 0);
-    }
-
-
-    // --- Upload Spot Lights ---
-    uint32_t forward_spot_count = state->spot_light_count;
-    if (forward_spot_count > OPENGL_FORWARD_MAX_SPOT_LIGHTS)
-        forward_spot_count = OPENGL_FORWARD_MAX_SPOT_LIGHTS;
-
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, "u_SpotLightCount"), forward_spot_count);
-    
-    for (uint32_t j = 0; j < forward_spot_count; j++)
-    {
-        const SpotLightData* sl = &state->spot_lights[j];
-        sprintf(uniform_name, "u_SpotLights[%d].position", j);
-        glUniform3fv(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), 1, (float*)&sl->position);
-        sprintf(uniform_name, "u_SpotLights[%d].direction", j);
-        glUniform3fv(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), 1, (float*)&sl->direction);
-        sprintf(uniform_name, "u_SpotLights[%d].color", j);
-        glUniform3fv(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), 1, (float*)&sl->color);
-        sprintf(uniform_name, "u_SpotLights[%d].intensity", j);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), sl->intensity);
-        sprintf(uniform_name, "u_SpotLights[%d].constant", j);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), sl->constant);
-        sprintf(uniform_name, "u_SpotLights[%d].linear", j);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), sl->linear);
-        sprintf(uniform_name, "u_SpotLights[%d].quadratic", j);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), sl->quadratic);
-        sprintf(uniform_name, "u_SpotLights[%d].cutOff", j);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), sl->inner_cut_off);
-        sprintf(uniform_name, "u_SpotLights[%d].outerCutOff", j);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), sl->outer_cut_off);
-        sprintf(uniform_name, "u_SpotLights[%d].castsShadows", j);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), (shadows_enabled && sl->casts_shadows) ? 1 : 0);
-    }
-}
-
-
-
-
-
-
-
-
-
-
-// Uploads only directional light uniforms
-void OpenGL_UploadDirectionalLightUniforms(OpenGL_Backend* internal, GLuint program, const RenderState* state)
-{
-    char uniform_name[64];
-    bool shadows_enabled = state->settings.enable_shadows;
-
-    // --- Upload Directional Lights ---
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, "u_DirLightCount"), state->dir_light_count);
-    for (uint32_t j = 0; j < state->dir_light_count; j++)
-    {
-        const DirectionalLightData* dl = &state->dir_lights[j];
-        sprintf(uniform_name, "u_DirLights[%d].direction", j);
-        glUniform3fv(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), 1, (float*)&dl->direction);
-        sprintf(uniform_name, "u_DirLights[%d].color", j);
-        glUniform3fv(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), 1, (float*)&dl->color);
-        sprintf(uniform_name, "u_DirLights[%d].intensity", j);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), dl->intensity);
-        sprintf(uniform_name, "u_DirLights[%d].ambientStrength", j); 
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), dl->ambient_strength);
-        sprintf(uniform_name, "u_DirLights[%d].castsShadows", j);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, program, uniform_name), (shadows_enabled && dl->casts_shadows) ? 1 : 0);
-    }
-}
-
-
-
-
-
-
-
-
-
-
 // Executes the geometry pre-pass for SSAO
 void ExecuteGBufferPass(OpenGL_Backend* internal, uint32_t opaque_count)
 {
@@ -1500,10 +1190,9 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
         glViewport(0, 0, internal->state.window_width, internal->state.window_height);
         GLuint post_prog = internal->shader_pool[internal->deferred.post_shader.id].program;
         glUseProgram(post_prog);
-        glActiveTexture(GL_TEXTURE0);
+        glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_ALBEDO);
         glBindTexture(GL_TEXTURE_2D, internal->ssao.gAlbedoSpec);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, post_prog, "hdrLightingMap"), 0);
-        OpenGL_UploadCommonUniforms(internal, post_prog, &internal->state);
+        OpenGL_UploadFrameUBO(internal, internal->state.window_width, internal->state.window_height);
         glBindVertexArray(internal->quad_vao);
         OpenGL_TrackedDrawArrays(internal, GL_TRIANGLES, 0, 6);
         return;
@@ -1835,6 +1524,39 @@ static void OpenGL_RenderCommandBatchMode(OpenGL_Backend* internal, uint32_t sta
     uint32_t current_mesh = UINT32_MAX;
     Frustum view_frustum = OpenGL_ExtractViewFrustum(&internal->state);
 
+    // Upload per-view FrameBlock and LightingBlock once for the batch (probe capture zeroes SSAO and global ambient)
+    {
+        const RenderState* s = &internal->state;
+        GLEnvironmentMap* global_env = OpenGL_GetEnvMap(internal, s->env_map);
+        bool has_global_ibl = s->has_env_map && global_env && global_env->has_ibl;
+
+        GLSL_FrameBlock frame_block = {
+            .view = s->view_matrix,
+            .projection = OpenGL_ProjectionToGL(s->projection_matrix),
+            .view_pos_gamma = { s->camera_pos.x, s->camera_pos.y, s->camera_pos.z, s->settings.gamma },
+            .screen_tone = {
+                (float)s->window_width,
+                (float)s->window_height,
+                s->settings.exposure > 0.001f ? s->settings.exposure : 1.0f,
+                (!probe_capture && s->settings.enable_ssao) ? 1.0f : 0.0f
+            },
+            .ambient = {
+                s->global_ambient_color.r,
+                s->global_ambient_color.g,
+                s->global_ambient_color.b,
+                probe_capture ? 0.0f : s->global_ambient_illumination
+            },
+            .debug_params = { 0, has_global_ibl ? 1 : 0, 0, 0 }
+        };
+        OpenGL_UploadUBO(internal, OPENGL_UBO_FRAME, &frame_block, sizeof(frame_block));
+    }
+    OpenGL_UploadLightingUBO(internal);
+
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_EMISSIVE);
+    glBindTexture(GL_TEXTURE_2D, internal->state.settings.enable_ssao ? internal->ssao.ssaoColorBufferBlur : internal->ssao.fallbackWhiteTexture);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_SHADOW_DIR);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, internal->shadow.depthMapTextureArray);
+
     for (uint32_t i = start_idx; i < end_idx; i++)
     {
         RenderItem* cmd = &internal->command_queue[i];
@@ -1847,9 +1569,10 @@ static void OpenGL_RenderCommandBatchMode(OpenGL_Backend* internal, uint32_t sta
         if (!OpenGL_ItemInFrustum(cmd, &view_frustum))
             continue;
 
+        bool is_skinned = cmd->bone_matrices != NULL && internal->mesh_pool[cmd->mesh.id].is_skinned;
         ShaderHandle target_handle = probe_capture ? (ShaderHandle){0} : OpenGL_MaterialShader(internal, cmd->material);
         if (target_handle.id == 0)
-            target_handle = (cmd->bone_matrices != NULL && internal->mesh_pool[cmd->mesh.id].is_skinned) ? internal->forward.animated_shader : internal->forward.default_shader;
+            target_handle = is_skinned ? internal->forward.animated_shader : internal->forward.default_shader;
 
         GLShader* gl_shader = &internal->shader_pool[target_handle.id];
         if (!gl_shader->active)
@@ -1860,70 +1583,26 @@ static void OpenGL_RenderCommandBatchMode(OpenGL_Backend* internal, uint32_t sta
             glUseProgram(gl_shader->program);
             current_shader = target_handle.id;
             current_material = UINT32_MAX;
-
-            Matrix4 gl_proj = OpenGL_ProjectionToGL(internal->state.projection_matrix);
-            glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_View"), 1, GL_FALSE, (float*)&internal->state.view_matrix);
-            glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_Projection"), 1, GL_FALSE, (float*)&gl_proj);
-            glUniform3fv(OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_ViewPos"), 1, (float*)&internal->state.camera_pos);
-            glUniform2f(OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_ScreenSize"), (float)internal->state.window_width, (float)internal->state.window_height);
-
-            OpenGL_UploadShadowUniforms(internal, gl_shader->program, &internal->state);
-            OpenGL_BindSSAOTexture(internal, gl_shader->program);
-
-            glActiveTexture(GL_TEXTURE6);
-            glBindTexture(GL_TEXTURE_2D_ARRAY, internal->shadow.depthMapTextureArray);
-            glUniform1i(OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "shadowMap"), 6);
-
-            GLint enable_ssao_loc = OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_EnableSSAO");
-            if (enable_ssao_loc != -1)
-                glUniform1i(enable_ssao_loc, probe_capture ? 0 : (internal->state.settings.enable_ssao ? 1 : 0));
-
-            OpenGL_UploadLightUniforms(internal, gl_shader->program, &internal->state);
-
-            GLint capture_loc = OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_CaptureLinearRadiance");
-            if (capture_loc != -1)
-                glUniform1i(capture_loc, probe_capture ? 1 : 0);
-
-            if (probe_capture)
-            {
-                GLint ambient_loc = OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_GlobalAmbientIllumination");
-                if (ambient_loc != -1)
-                    glUniform1f(ambient_loc, 0.0f);
-            }
         }
 
         bool material_changed = current_material != cmd->material.id;
-        OpenGL_ApplyMaterial(internal, gl_shader->program, cmd->material, cmd->color, false, material_changed);
+        OpenGL_ApplyGBufferMaterial(internal, cmd->material, cmd->color, material_changed);
         current_material = cmd->material.id;
 
-        glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_Model"), 1, GL_FALSE, (float*)&cmd->transform);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_ReceiveShadows"), (!probe_capture && (cmd->flags & RENDER_ITEM_RECEIVE_SHADOWS)) ? 1.0f : 0.0f);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_Unlit"), (cmd->flags & RENDER_ITEM_UNLIT) ? 1 : 0);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_SDFAlpha"), (cmd->flags & RENDER_ITEM_SDF_ALPHA) ? 1 : 0);
-
-        GLint bone_loc = OpenGL_GetCachedUniformLocation(internal, gl_shader->program, "u_BoneMatrices");
-        if (bone_loc != -1)
-        {
-            // if (cmd->bone_matrices != NULL)
-            if (cmd->bone_matrices != NULL && internal->mesh_pool[cmd->mesh.id].is_skinned)
-            {
-                glUniformMatrix4fv(bone_loc, MAX_BONES, GL_FALSE, (float*)cmd->bone_matrices);
+        GLSL_DrawBlock draw_block = {
+            .model = cmd->transform,
+            .light_space_matrix = Matrix4Identity(),
+            .flags = {
+                (!probe_capture && (cmd->flags & RENDER_ITEM_RECEIVE_SHADOWS)) ? 1.0f : 0.0f,
+                (cmd->flags & RENDER_ITEM_UNLIT) ? 1.0f : 0.0f,
+                (cmd->flags & RENDER_ITEM_SDF_ALPHA) ? 1.0f : 0.0f,
+                probe_capture ? 1.0f : 0.0f
             }
-            else
-            {
-                static Matrix4 identity_bones[MAX_BONES];
-                static bool initialized = false;
+        };
+        OpenGL_UploadUBO(internal, OPENGL_UBO_DRAW, &draw_block, sizeof(draw_block));
 
-                if (!initialized)
-                {
-                    for (int b = 0; b < MAX_BONES; b++)
-                        identity_bones[b] = Matrix4Identity();
-
-                    initialized = true;
-                }
-                glUniformMatrix4fv(bone_loc, MAX_BONES, GL_FALSE, (float*)identity_bones);
-            }
-        }
+        if (is_skinned)
+            OpenGL_UploadSkinUBO(internal, cmd->bone_matrices, true);
 
         GLMesh* gl_mesh = &internal->mesh_pool[cmd->mesh.id];
         if (current_mesh != cmd->mesh.id)

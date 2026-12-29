@@ -507,8 +507,6 @@ GLuint OpenGL_GetRenderTargetFBO(OpenGL_Backend* internal, RenderTargetHandle ta
 
 // --- OpenGL Shadow Pipeline Functions ---
 
-void OpenGL_BindSSAOTexture(OpenGL_Backend* internal, GLuint program);
-void OpenGL_UploadShadowUniforms(OpenGL_Backend* internal, GLuint program, const RenderState* state);
 void OpenGL_DrawShadowQueue(OpenGL_Backend* internal, const Matrix4* light_space_matrix);
 void OpenGL_ExecuteShadowPass(OpenGL_Backend* internal);
 
@@ -519,9 +517,6 @@ void OpenGL_ExecuteShadowPass(OpenGL_Backend* internal);
 // --- OpenGL Render Pipeline Functions ---
 
 void OpenGL_BindOutputFramebuffer(OpenGL_Backend* internal);
-void OpenGL_UploadCommonUniforms(OpenGL_Backend* internal, GLuint program, const RenderState* state);
-void OpenGL_UploadLightUniforms(OpenGL_Backend* internal, GLuint program, const RenderState* state);
-void OpenGL_UploadDirectionalLightUniforms(OpenGL_Backend* internal, GLuint program, const RenderState* state);
 void ExecuteGBufferPass(OpenGL_Backend* internal, uint32_t opaque_count);
 void ExecuteDeferredLightingPass(OpenGL_Backend* internal);
 void ExecuteSSAOPass(OpenGL_Backend* internal);

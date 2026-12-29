@@ -9,74 +9,24 @@ in vec3 v_Normal;
 in vec3 v_FragPos;
 in mat3 v_TBN;
 
-
-// --- Global Uniforms ---
-
-uniform vec3 u_ViewPos;
-uniform bool u_CaptureLinearRadiance;
-uniform bool u_Unlit;
-uniform bool u_SDFAlpha;
-
 const float SDF_EDGE = 128.0 / 255.0;   // Must match FONT_SDF_ONEDGE in font_core.h
 
 
 
-// --- Material Struct ---
+// --- Material Struct (samplers only; parameters live in MaterialBlock)
 
 struct Material
 {
-    sampler2D diffuse;
     sampler2D albedoMap;
     sampler2D normalMap;
     sampler2D metallicMap;
     sampler2D roughnessMap;
     sampler2D aoMap;
-
-    bool hasNormalMap;
-    bool hasMetallicMap;
-    bool hasRoughnessMap;
-    bool hasAOMap;
-
-    vec3 tint;
-    float tintAlpha;
-    float metallicFactor;
-    float roughnessFactor;
 };
 uniform Material u_Material;
 
-
-
-// ==========================================
-// Lighting Structures
-// ==========================================
-
-struct DirLight {
-    vec3 direction;
-    vec3 color;
-    float intensity;
-    float ambientStrength;
-};
-
-struct PointLight {
-    vec3 position;
-    vec3 color;
-    float intensity;
-    float constant;
-    float linear;
-    float quadratic;
-};
-
-struct SpotLight {
-    vec3 position;
-    vec3 direction;
-    vec3 color;
-    float intensity;
-    float constant;
-    float linear;
-    float quadratic;
-    float cutOff;
-    float outerCutOff;
-};
+uniform sampler2DArrayShadow shadowMap;
+uniform sampler2D ssaoMap;
 
 
 
@@ -87,34 +37,66 @@ struct SpotLight {
 #define MAX_SPOT_LIGHTS 8
 #define MAX_SHADOW_CASCADES 4
 
+layout (std140) uniform FrameBlock
+{
+    mat4 u_View;
+    mat4 u_Projection;
+    vec4 u_ViewPosGamma; // xyz = viewPos, w = gamma
+    vec4 u_ScreenTone;   // xy = screenSize, z = exposure, w = enableSSAO
+    vec4 u_Ambient;      // xyz = globalAmbientColor, w = globalAmbientIllumination
+    ivec4 u_DebugParams; // x = iblDebugMode, y = hasGlobalIBL
+};
 
-uniform DirLight u_DirLights[MAX_DIR_LIGHTS];
-uniform int u_DirLightCount;
+layout (std140) uniform DrawBlock
+{
+    mat4 u_Model;
+    mat4 u_LightSpaceMatrix;
+    vec4 u_DrawFlags; // x = receiveShadows, y = unlit, z = sdfAlpha, w = captureLinearRadiance
+};
 
-uniform PointLight u_PointLights[MAX_POINT_LIGHTS];
-uniform int u_PointLightCount;
+layout (std140) uniform MaterialBlock
+{
+    vec4 u_AlbedoTint;   // rgb = tint, a = tintAlpha
+    vec4 u_MatFactors;   // x = metallicFactor, y = roughnessFactor
+    ivec4 u_MatTexFlags; // x = hasNormal, y = hasMetallic, z = hasRoughness, w = hasAO
+};
 
-uniform SpotLight u_SpotLights[MAX_SPOT_LIGHTS];
-uniform int u_SpotLightCount;
+struct DirLight
+{
+    vec4 directionIntensity; // xyz = direction, w = intensity
+    vec4 colorAmbient;       // xyz = color, w = ambientStrength
+    ivec4 flags;             // x = castsShadows
+};
 
-// Comparison sampler: hardware does the depth test + bilinear PCF per tap.
-uniform sampler2DArrayShadow shadowMap;
-uniform mat4 u_LightSpaceMatrices[MAX_SHADOW_CASCADES];
-uniform float u_ShadowTexelSizes[MAX_SHADOW_CASCADES];
-uniform float u_CascadeSplits[MAX_SHADOW_CASCADES - 1];
-uniform int u_ShadowCascadeCount;
-uniform mat4 u_View;
-uniform float u_ShadowCameraNear;
-uniform float u_CascadeBlendFraction;
-uniform sampler2D ssaoMap;
-uniform bool u_EnableSSAO;
-uniform vec2 u_ScreenSize;
-uniform float u_ShadowMaxDistance;
-uniform float u_ReceiveShadows;
-uniform float u_Gamma;
-uniform float u_Exposure;
-uniform vec3 u_GlobalAmbientColor;
-uniform float u_GlobalAmbientIllumination;
+struct PointLight
+{
+    vec4 posIntensity;
+    vec4 colorRadius;
+    vec4 attenuation;
+    ivec4 shadow;
+};
+
+struct SpotLight
+{
+    vec4 posIntensity;
+    vec4 dirCutOff;
+    vec4 colorOuter;
+    vec4 attenuationRad;
+    mat4 lightSpaceMatrix;
+    ivec4 shadow;
+};
+
+layout (std140) uniform LightingBlock
+{
+    DirLight u_DirLights[MAX_DIR_LIGHTS];
+    PointLight u_PointLights[MAX_POINT_LIGHTS];
+    SpotLight u_SpotLights[MAX_SPOT_LIGHTS];
+    mat4 u_LightSpaceMatrices[MAX_SHADOW_CASCADES];
+    vec4 u_ShadowTexelSizes;
+    vec4 u_CascadeSplits;
+    vec4 u_ShadowParams; // x = cameraNear, y = blendFraction, z = maxDistance
+    ivec4 u_LightCounts; // x = dirCount, y = pointCount, z = spotCount, w = shadowCascadeCount
+};
 
 
 
@@ -132,18 +114,18 @@ float GetViewDepth(vec3 fragPos)
 // Selects a shadow cascade from a fragment position
 int SelectShadowCascade(float viewDepth)
 {
-    if (u_ShadowCascadeCount <= 1)
+    if (u_LightCounts.w <= 1)
         return 0;
 
     for (int i = 0; i < MAX_SHADOW_CASCADES - 1; ++i)
     {
-        if (i >= u_ShadowCascadeCount - 1)
+        if (i >= u_LightCounts.w - 1)
             break;
         if (viewDepth < u_CascadeSplits[i])
             return i;
     }
 
-    return u_ShadowCascadeCount - 1;
+    return u_LightCounts.w - 1;
 }
 
 
@@ -245,23 +227,25 @@ float SampleCascadeShadow(int cascade, vec3 fragPos, vec3 normal, vec3 lightDir)
 // Calculates if the pixel is in shadow (0.0 = bright, 1.0 = shadowed)
 float ShadowCalculation(vec3 fragPos, vec3 normal, vec3 lightDir)
 {
-    if (u_ShadowCascadeCount <= 0 || u_ReceiveShadows < 0.5)
+    int cascadeCount = u_LightCounts.w;
+    float receiveShadows = u_DrawFlags.x;
+    if (cascadeCount <= 0 || receiveShadows < 0.5)
         return 0.0;
     
-    if (u_ShadowCascadeCount <= 1)
+    if (cascadeCount <= 1)
         return SampleCascadeShadow(0, fragPos, normal, lightDir);
 
     float viewDepth = GetViewDepth(fragPos);
     int cascade = SelectShadowCascade(viewDepth);
     float shadow = SampleCascadeShadow(cascade, fragPos, normal, lightDir);
 
-    if (cascade >= u_ShadowCascadeCount - 1)
+    if (cascade >= cascadeCount - 1)
         return shadow;
 
     float splitFar = u_CascadeSplits[cascade];
-    float splitNear = (cascade == 0) ? u_ShadowCameraNear : u_CascadeSplits[cascade - 1];
+    float splitNear = (cascade == 0) ? u_ShadowParams.x : u_CascadeSplits[cascade - 1];
     float sliceDepth = splitFar - splitNear;
-    float blendRange = sliceDepth * u_CascadeBlendFraction;
+    float blendRange = sliceDepth * u_ShadowParams.y;
     float blendStart = splitFar - blendRange;
 
     if (viewDepth > blendStart && CascadeCoversFragment(cascade + 1, fragPos))
@@ -273,8 +257,8 @@ float ShadowCalculation(vec3 fragPos, vec3 normal, vec3 lightDir)
 
 
     // Fade shadows out in the distance
-    float distanceToCam = length(u_ViewPos - fragPos);
-    float fadeStart = max(u_ShadowMaxDistance - 30.0, 0.0); // Start fading 30 units before the edge
+    float distanceToCam = length(u_ViewPosGamma.xyz - fragPos);
+    float fadeStart = max(u_ShadowParams.z - 30.0, 0.0); // Start fading 30 units before the edge
     
     if (distanceToCam > fadeStart) 
     {
@@ -282,7 +266,7 @@ float ShadowCalculation(vec3 fragPos, vec3 normal, vec3 lightDir)
         shadow = mix(shadow, 0.0, fadeFactor); // Blend shadow to 0.0 (fully lit)
     }
 
-    shadow *= u_ReceiveShadows;
+    shadow *= receiveShadows;
 
     return shadow;
 }
@@ -347,11 +331,11 @@ vec3 FresnelSchlick(float cosTheta, vec3 F0)
 
 vec3 CalcDirLight(DirLight light, vec3 normal, vec3 viewDir, float ao, vec3 albedo, float metallic, float roughness, vec3 fragPos)
 {
-    vec3 lightDir = normalize(-light.direction);
+    vec3 lightDir = normalize(-light.directionIntensity.xyz);
     
     vec3 halfVector = normalize(lightDir + viewDir);
     
-    vec3 radiance = light.color * light.intensity;
+    vec3 radiance = light.colorAmbient.rgb * light.directionIntensity.w;
 
     vec3 F0 = vec3(0.04); 
     F0 = mix(F0, albedo, metallic);
@@ -372,9 +356,11 @@ vec3 CalcDirLight(DirLight light, vec3 normal, vec3 viewDir, float ao, vec3 albe
     vec3 Lo = (kD * albedo + specular) * radiance * NdotL;
 
     // Ambient lighting (scaled proportionally for PBR sRGB workflow)
-    vec3 ambient = light.color * (light.ambientStrength * 0.30) * albedo * ao;
+    vec3 ambient = light.colorAmbient.rgb * (light.colorAmbient.w * 0.30) * albedo * ao;
 
-    float shadow = ShadowCalculation(fragPos, normal, lightDir);
+    float shadow = 0.0;
+    if (light.flags.x == 1)
+        shadow = ShadowCalculation(fragPos, normal, lightDir);
     
     return ambient + (1.0 - shadow) * Lo;
 }
@@ -383,14 +369,14 @@ vec3 CalcDirLight(DirLight light, vec3 normal, vec3 viewDir, float ao, vec3 albe
 
 vec3 CalcPointLight(PointLight light, vec3 normal, vec3 fragPos, vec3 viewDir, vec3 albedo, float metallic, float roughness)
 {
-    vec3 lightDir = normalize(light.position - fragPos);
+    vec3 lightDir = normalize(light.posIntensity.xyz - fragPos);
     
     vec3 halfVector = normalize(lightDir + viewDir);
-    float distance = length(light.position - fragPos);
+    float distance = length(light.posIntensity.xyz - fragPos);
 
-    float attenuation = 1.0 / (light.constant + light.linear * distance + light.quadratic * (distance * distance));    
+    float attenuation = 1.0 / (light.attenuation.x + light.attenuation.y * distance + light.attenuation.z * (distance * distance));
     
-    vec3 radiance = light.color * light.intensity * attenuation;
+    vec3 radiance = light.colorRadius.rgb * light.posIntensity.w * attenuation;
 
     vec3 F0 = vec3(0.04); 
     F0 = mix(F0, albedo, metallic);
@@ -415,18 +401,18 @@ vec3 CalcPointLight(PointLight light, vec3 normal, vec3 fragPos, vec3 viewDir, v
 
 vec3 CalcSpotLight(SpotLight light, vec3 normal, vec3 fragPos, vec3 viewDir, vec3 albedo, float metallic, float roughness)
 {
-    vec3 lightDir = normalize(light.position - fragPos);
+    vec3 lightDir = normalize(light.posIntensity.xyz - fragPos);
     
     vec3 halfVector = normalize(lightDir + viewDir);
-    float distance = length(light.position - fragPos);
+    float distance = length(light.posIntensity.xyz - fragPos);
 
-    float attenuation = 1.0 / (light.constant + light.linear * distance + light.quadratic * (distance * distance));    
+    float attenuation = 1.0 / (light.attenuationRad.x + light.attenuationRad.y * distance + light.attenuationRad.z * (distance * distance));
     
     // Spotlight Soft Edges Intensity (angular smoothstep using true physical cone angles in radians)
-    float theta = dot(lightDir, normalize(-light.direction));
-    float spotIntensity = smoothstep(light.outerCutOff, light.cutOff, theta);
+    float theta = dot(lightDir, normalize(-light.dirCutOff.xyz));
+    float spotIntensity = smoothstep(light.colorOuter.w, light.dirCutOff.w, theta);
     
-    vec3 radiance = light.color * light.intensity * attenuation * spotIntensity;
+    vec3 radiance = light.colorOuter.rgb * light.posIntensity.w * attenuation * spotIntensity;
 
     vec3 F0 = vec3(0.04); 
     F0 = mix(F0, albedo, metallic);
@@ -469,31 +455,31 @@ vec3 ACESFilm(vec3 x)
 void main()
 {
     // Final Pixel Color
-    vec4 texColor = texture(u_Material.diffuse, TexCoord);
+    vec4 texColor = texture(u_Material.albedoMap, TexCoord);
     float coverage = texColor.a;
-    if (u_SDFAlpha)
+    if (u_DrawFlags.z > 0.5)
     {
         // Derivatives keep the antialiased edge about one screen pixel wide at any magnification
         float edgeWidth = max(length(vec2(dFdx(texColor.a), dFdy(texColor.a))) * 0.70710678, 0.0001);
         coverage = smoothstep(SDF_EDGE - edgeWidth, SDF_EDGE + edgeWidth, texColor.a);
     }
 
-    float alpha = coverage * u_Material.tintAlpha;
+    float alpha = coverage * u_AlbedoTint.a;
     if (alpha < 0.01)
         discard;
 
-    if (u_Unlit)
+    if (u_DrawFlags.y > 0.5)
     {
-        FragColor = vec4(texColor.rgb * u_Material.tint, alpha);
+        FragColor = vec4(texColor.rgb * u_AlbedoTint.rgb, alpha);
         return;
     }
     
-    float gamma = u_Gamma > 0.01 ? u_Gamma : 2.2;
-    vec3 linearAlbedo = pow(texColor.rgb, vec3(gamma)) * u_Material.tint;
+    float gamma = u_ViewPosGamma.w > 0.01 ? u_ViewPosGamma.w : 2.2;
+    vec3 linearAlbedo = pow(texColor.rgb, vec3(gamma)) * u_AlbedoTint.rgb;
 
     // --- 3D Lighting for Forward Meshes ---
     vec3 norm = normalize(v_Normal);
-    if (u_Material.hasNormalMap)
+    if (u_MatTexFlags.x != 0)
     {
         vec3 mappedNormal = texture(u_Material.normalMap, TexCoord).rgb * 2.0 - 1.0;
         norm = normalize(v_TBN * mappedNormal);
@@ -501,25 +487,25 @@ void main()
     if (!gl_FrontFacing)
         norm = -norm;
 
-    vec3 viewDir = normalize(u_ViewPos - v_FragPos);
+    vec3 viewDir = normalize(u_ViewPosGamma.xyz - v_FragPos);
 
-    float ambientOcclusion = u_Material.hasAOMap ? texture(u_Material.aoMap, TexCoord).r : 1.0; 
-    if (u_EnableSSAO)
+    float ambientOcclusion = (u_MatTexFlags.w != 0) ? texture(u_Material.aoMap, TexCoord).r : 1.0; 
+    if (u_ScreenTone.w > 0.5)
     {
-        vec2 screenUV = gl_FragCoord.xy / u_ScreenSize;
+        vec2 screenUV = gl_FragCoord.xy / u_ScreenTone.xy;
         ambientOcclusion *= texture(ssaoMap, screenUV).r;
     }
 
-    float metallic = u_Material.hasMetallicMap ? texture(u_Material.metallicMap, TexCoord).b : u_Material.metallicFactor;
-    float roughness = u_Material.hasRoughnessMap ? texture(u_Material.roughnessMap, TexCoord).g : u_Material.roughnessFactor;
+    float metallic = (u_MatTexFlags.y != 0) ? texture(u_Material.metallicMap, TexCoord).b : u_MatFactors.x;
+    float roughness = (u_MatTexFlags.z != 0) ? texture(u_Material.roughnessMap, TexCoord).g : u_MatFactors.y;
 
-    vec3 globalAmbient = u_GlobalAmbientColor * u_GlobalAmbientIllumination * linearAlbedo * ambientOcclusion;
+    vec3 globalAmbient = u_Ambient.rgb * u_Ambient.w * linearAlbedo * ambientOcclusion;
     vec3 totalLight = globalAmbient;
 
     // Accumulate directional lights
     for (int i = 0; i < MAX_DIR_LIGHTS; i++)
     {
-        if (i >= u_DirLightCount)
+        if (i >= u_LightCounts.x)
             break;
         totalLight += CalcDirLight(u_DirLights[i], norm, viewDir, ambientOcclusion, linearAlbedo, metallic, roughness, v_FragPos);
     }
@@ -527,7 +513,7 @@ void main()
     // Accumulate Point Lights
     for (int i = 0; i < MAX_POINT_LIGHTS; i++)
     {
-        if (i >= u_PointLightCount)
+        if (i >= u_LightCounts.y)
             break;
         totalLight += CalcPointLight(u_PointLights[i], norm, v_FragPos, viewDir, linearAlbedo, metallic, roughness);
     }
@@ -535,23 +521,17 @@ void main()
     // Accumulate Spot Lights
     for (int i = 0; i < MAX_SPOT_LIGHTS; i++)
     {
-        if (i >= u_SpotLightCount)
+        if (i >= u_LightCounts.z)
             break;
         totalLight += CalcSpotLight(u_SpotLights[i], norm, v_FragPos, viewDir, linearAlbedo, metallic, roughness);
     }
 
 
 
-    // // --- HDR Tone Mapping (ACES Filmic) & Gamma ---
-    // float exposure = u_Exposure > 0.001 ? u_Exposure : 1.0;
-    // totalLight *= exposure;
-    // totalLight = ACESFilm(totalLight);
-    // totalLight = pow(totalLight, vec3(1.0 / gamma));
-
     // Probe captures must retain linear HDR radiance for convolution. Normal forward rendering still performs its display conversion here.
-    if (!u_CaptureLinearRadiance)
+    if (u_DrawFlags.w < 0.5)
     {
-        float exposure = u_Exposure > 0.001 ? u_Exposure : 1.0;
+        float exposure = u_ScreenTone.z > 0.001 ? u_ScreenTone.z : 1.0;
         totalLight *= exposure;
         totalLight = ACESFilm(totalLight);
         totalLight = pow(totalLight, vec3(1.0 / gamma));
