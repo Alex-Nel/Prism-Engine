@@ -602,7 +602,7 @@ Material* Asset_LoadMaterial(AssetManager* am, const char* filepath)
 // Loads a texture from a filepath
 Texture* Asset_LoadTexture(AssetManager* am, const char* name, const char* filepath)
 {
-    if (!am)
+    if (!am || !name)
         return NULL;
 
     char canonical[1024] = {0};
@@ -699,7 +699,7 @@ Texture* Asset_LoadCubemapTexture(AssetManager* am, const char* name, const char
 
     // Load all 6 images
     const char* paths[6] = { right, left, top, bottom, front, back };
-    ImageData images[6];
+    ImageData images[6] = {0};
     bool failed = false;
 
     
@@ -780,11 +780,24 @@ EnvironmentMap* Asset_LoadEnvironmentMap(AssetManager* am, const char* filepath)
     if (!am || !filepath)
         return NULL;
 
+    char canonical[1024] = {0};
+    IO_NormalizePath(filepath, canonical, sizeof(canonical));
+
     // Check if it's already loaded
     for (uint32_t i = 0; i < am->env_map_count; i++)
     {
-        if (am->env_map_cache[i].active && strcmp(am->env_map_cache[i].name, filepath) == 0)
-            return &am->env_map_cache[i];
+        if (am->env_map_cache[i].active)
+        {
+            if (canonical[0] != '\0' && i < MAX_CACHED_TEXTURES && am->env_map_source_paths[i])
+            {
+                if (IO_StrEqualsIgnoreCase(am->env_map_source_paths[i], canonical))
+                    return &am->env_map_cache[i];
+            }
+            else if (strcmp(am->env_map_cache[i].name, filepath) == 0)
+            {
+                return &am->env_map_cache[i];
+            }
+        }
     }
 
     ImageDataFloat img = Image_LoadFloat(filepath, true);
@@ -810,10 +823,7 @@ EnvironmentMap* Asset_LoadEnvironmentMap(AssetManager* am, const char* filepath)
         snprintf(m->name, sizeof(m->name), "%s", filepath);
         m->gpu_handle = handle;
 
-        // Cache file path
-        char canonical[1024] = {0};
-        IO_NormalizePath(filepath, canonical, sizeof(canonical));
-        
+        // Cache file path (canonical already computed above)        
         if (canonical[0] != '\0' && m->id < MAX_CACHED_TEXTURES)
         {
             if (am->env_map_source_paths[m->id])
@@ -1000,7 +1010,7 @@ Font* Asset_LoadFontBitmap(AssetManager* am, const char* name, const char* filep
 // Loads a vertex and fragment shader from a file path and compiles it to a full shader
 Shader* Asset_LoadShader(AssetManager* am, const char* name, const char* vert_path, const char* frag_path)
 {
-    if (!am)
+    if (!am || !name)
         return NULL;
 
     char can_vert[1024] = {0};
@@ -1309,7 +1319,7 @@ void Asset_UnloadMesh(AssetManager* am, Mesh* mesh)
 
 
 
-// Unloads a mesh from memory
+// Unloads a skinned mesh from memory
 void Asset_UnloadSkinnedMesh(AssetManager* am, SkinnedMesh* mesh)
 {
     if (!am || !mesh || !mesh->active)
@@ -2174,7 +2184,7 @@ Model* Asset_FindModelByMesh(AssetManager* am, const Mesh* mesh, const SkinnedMe
 // Creates a texture from memory
 Texture* Asset_CreateTextureFromMemory(AssetManager* am, const char* name, const unsigned char* buffer, int length)
 {
-    if (!am)
+    if (!am || !name)
         return NULL;
 
     ImageData img = Image_LoadFromMemory(buffer, length, true);
@@ -2227,11 +2237,16 @@ Texture* Asset_CreateSolidColorTexture(AssetManager* am, const char* name, Color
     }
 
     // Convert the float (0.0 - 1.0) Color into 8-bit (0 - 255) pixel data
+    float rc = color.r < 0.0f ? 0.0f : (color.r > 1.0f ? 1.0f : color.r);
+    float gc = color.g < 0.0f ? 0.0f : (color.g > 1.0f ? 1.0f : color.g);
+    float bc = color.b < 0.0f ? 0.0f : (color.b > 1.0f ? 1.0f : color.b);
+    float ac = color.a < 0.0f ? 0.0f : (color.a > 1.0f ? 1.0f : color.a);
+
     unsigned char pixel[4] = {
-        (unsigned char)(color.r * 255.0f),
-        (unsigned char)(color.g * 255.0f),
-        (unsigned char)(color.b * 255.0f),
-        (unsigned char)(color.a * 255.0f)
+        (unsigned char)(rc * 255.0f),
+        (unsigned char)(gc * 255.0f),
+        (unsigned char)(bc * 255.0f),
+        (unsigned char)(ac * 255.0f)
     };
 
     // Create the texture from the renderer
@@ -2336,7 +2351,7 @@ void Asset_SyncMaterialGPU(AssetManager* am, Material* material)
 // Creates a material from a given shader and texture (diffuse)
 Material* Asset_CreateMaterial(AssetManager* am, const char* name, Texture* albedo, Shader* shader)
 {
-    if (!am)
+    if (!am || !name)
         return NULL;
 
     Material* mat = FindFreeMaterialSlot(am);
@@ -2462,31 +2477,52 @@ void Asset_UpdateDynamicMesh(AssetManager* am, Mesh* mesh, Vertex3D* vertices, u
 // Updates a static mesh with new vertices and indices
 void Asset_UpdateMesh(AssetManager* am, Mesh* mesh, Vertex3D* vertices, uint32_t vertex_count, uint32_t* indices, uint32_t index_count)
 {
-    if (!am || !mesh)
+    if (!am || !mesh || !vertices || !indices)
         return;
 
-    mesh->vertex_count = vertex_count;
-    mesh->index_count = index_count;
+    Vertex3D* next_verts = mesh->vertices;
+    bool allocated_verts = false;
 
     if (vertices != mesh->vertices)
     {
-        Vertex3D* new_verts = (Vertex3D*)malloc(vertex_count * sizeof(Vertex3D));
-        memcpy(new_verts, vertices, vertex_count * sizeof(Vertex3D));
-        if (mesh->vertices)
-            free(mesh->vertices);
-        
-        mesh->vertices = new_verts;
+        next_verts = (Vertex3D*)malloc(vertex_count * sizeof(Vertex3D));
+        if (!next_verts)
+            return;
+
+        memcpy(next_verts, vertices, vertex_count * sizeof(Vertex3D));
+        allocated_verts = true;
     }
 
+    uint32_t* next_indices = mesh->indices;
+    bool allocated_indices = false;
+    
     if (indices != mesh->indices)
     {
-        uint32_t* new_indices = (uint32_t*)malloc(index_count * sizeof(uint32_t));
-        memcpy(new_indices, indices, index_count * sizeof(uint32_t));
-        if (mesh->indices)
-            free(mesh->indices);
-        
-        mesh->indices = new_indices;
+        next_indices = (uint32_t*)malloc(index_count * sizeof(uint32_t));
+        if (!next_indices)
+        {
+            if (allocated_verts)
+                free(next_verts);
+            return;
+        }
+        memcpy(next_indices, indices, index_count * sizeof(uint32_t));
+        allocated_indices = true;
     }
+
+    if (allocated_verts)
+    {
+        free(mesh->vertices);
+        mesh->vertices = next_verts;
+    }
+
+    if (allocated_indices)
+    {
+        free(mesh->indices);
+        mesh->indices = next_indices;
+    }
+
+    mesh->vertex_count = vertex_count;
+    mesh->index_count = index_count;
 
     Mesh_CalculateVertexTangents(mesh->vertices, mesh->vertex_count, mesh->indices, mesh->index_count);
     Mesh_CalculateBounds(mesh);

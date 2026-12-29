@@ -822,9 +822,6 @@ static void MakePathRelative(const char* base_dir, const char* target_path, char
 
     while (norm_base[i] && norm_target[i])
     {
-        if (tolower((unsigned char)norm_base[i]) != tolower((unsigned char)norm_target[i]))
-            break;
-
         if (norm_base[i] != norm_target[i])
             break;
         

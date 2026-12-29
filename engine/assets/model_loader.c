@@ -240,7 +240,7 @@ static int GetOrAddBone(Skeleton* skeleton, const char* bone_name, Matrix4 inver
     if (skeleton->bone_count >= MAX_BONES)
     {
         Log_Warning("WARNING: Max Bones exceeded (%d). Model might look distorted.", MAX_BONES);
-        return 0;
+        return -1;
     }
 
 	// Add new bone    
@@ -263,15 +263,32 @@ static SkeletonNode* CopyAssimpNodeTree(struct aiNode* ai_node)
     	return NULL;
 
     SkeletonNode* new_node = malloc(sizeof(SkeletonNode));
+    if (!new_node)
+        return NULL;
+
     snprintf(new_node->name, MAX_NAME_LENGTH, "%s", ai_node->mName.data);
     new_node->default_local_transform = AssimpToColumnMatrix(ai_node->mTransformation);
     new_node->child_count = ai_node->mNumChildren;
     
     if (new_node->child_count > 0)
     {
-        new_node->children = malloc(sizeof(SkeletonNode) * new_node->child_count);
-        for (uint32_t i = 0; i < new_node->child_count; i++)
-            new_node->children[i] = *CopyAssimpNodeTree(ai_node->mChildren[i]);
+        new_node->children = calloc(new_node->child_count, sizeof(SkeletonNode));
+        if (new_node->children)
+        {
+            for (uint32_t i = 0; i < new_node->child_count; i++)
+            {
+                SkeletonNode* child = CopyAssimpNodeTree(ai_node->mChildren[i]);
+                if (child)
+                {
+                    new_node->children[i] = *child;
+                    free(child);
+                }
+            }
+        }
+        else
+        {
+            new_node->child_count = 0;
+        }
     }
     else
     {
@@ -588,7 +605,7 @@ static Material** ModelLoader_ProcessMaterials(AssetManager* am, const struct ai
 
 
 
-// Processes materials from an AssImp scene
+// Processes meshes from an AssImp scene
 static bool ModelLoader_ProcessMeshes(AssetManager* am, const struct aiScene* scene, Model* new_model, Material** material_map, const ModelFormatConfig* config, const char* model_name)
 {
     bool has_animations = (config->supports_skeletal_data && scene->mNumAnimations > 0);
@@ -666,10 +683,15 @@ static bool ModelLoader_ProcessMeshes(AssetManager* am, const struct aiScene* sc
                 struct aiBone* ai_bone = ai_mesh->mBones[b];
                 Matrix4 inv_bind = AssimpToColumnMatrix(ai_bone->mOffsetMatrix);
                 int bone_id = GetOrAddBone(new_model->skeleton, ai_bone->mName.data, inv_bind);
+                if (bone_id < 0)
+                    continue;
 
                 for (uint32_t w = 0; w < ai_bone->mNumWeights; w++)
                 {
                     uint32_t vertex_id = ai_bone->mWeights[w].mVertexId;
+                    if (vertex_id >= vertex_count)
+                        continue;
+                    
                     float weight = ai_bone->mWeights[w].mWeight;
 
                     for (int slot = 0; slot < MAX_BONE_INFLUENCE; slot++)
