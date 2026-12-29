@@ -8,6 +8,8 @@
 
 
 
+
+
 typedef struct AudioClipInstance
 {
     ma_sound sound;
@@ -28,13 +30,18 @@ static AudioBackend* backend = NULL;
 
 
 
-// --- Core ---
+
 
 // Initializes miniaudio engine
 bool Audio_Init()
 {
+    if (backend)
+        return true;
+
     backend = malloc(sizeof(AudioBackend));
-    if (!backend) return false;
+    
+    if (!backend)
+        return false;
 
     memset(backend, 0, sizeof(AudioBackend));
 
@@ -44,6 +51,7 @@ bool Audio_Init()
     {
         Log_Error("ERROR: Failed to initialize audio engine");
         free(backend);
+        backend = NULL;
         return false;
     }
 
@@ -57,7 +65,8 @@ bool Audio_Init()
 // Shutsdown miniaudio system
 void Audio_Shutdown()
 {
-    if (!backend) return;
+    if (!backend)
+        return;
 
     // Clean up all loaded sounds
     for (uint32_t i = 1; i < MAX_AUDIO_CLIPS; i++)
@@ -82,7 +91,8 @@ void Audio_Shutdown()
 // Sets the global volume for the audio engine
 void Audio_SetMasterVolume(float volume)
 {
-    if (!backend) return;
+    if (!backend)
+        return;
 
     // Safety clamp to ensure we don't set the volume too loud
     if (volume < 0.0f) volume = 0.0f;
@@ -112,9 +122,10 @@ void Audio_Stop(AudioClipHandle clip)
 
 
 // Stops all audio playing
-void Audio_StopAll(void)
+void Audio_StopAll()
 {
-    if (!backend) return;
+    if (!backend)
+        return;
 
     // Loop through our entire managed pool
     for (uint32_t i = 1; i < MAX_AUDIO_CLIPS; i++) 
@@ -156,7 +167,8 @@ bool Audio_IsPlaying(AudioClipHandle clip)
 // Loads an audio clip into memory
 AudioClipHandle Audio_LoadClip(const char* filepath)
 {
-    if (!backend) return (AudioClipHandle){0};
+    if (!backend || !filepath || filepath[0] == '\0')
+        return (AudioClipHandle){0};
 
     // Find a free slot
     uint32_t id = 0;
@@ -204,7 +216,8 @@ AudioClipHandle Audio_LoadClip(const char* filepath)
 // Deletes an audio clip from memory
 void Audio_DestroyClip(AudioClipHandle clip)
 {
-    if (!backend || clip.id == 0 || clip.id >= MAX_AUDIO_CLIPS) return;
+    if (!backend || clip.id == 0 || clip.id >= MAX_AUDIO_CLIPS)
+        return;
 
     AudioClipInstance* audio = &backend->clip_pool[clip.id];
     if (audio->active)
@@ -221,7 +234,8 @@ void Audio_DestroyClip(AudioClipHandle clip)
 // Plays an audio clip
 void Audio_Play(AudioClipHandle clip, float volume, bool loop)
 {
-    if (!backend || clip.id == 0 || clip.id >= MAX_AUDIO_CLIPS) return;
+    if (!backend || clip.id == 0 || clip.id >= MAX_AUDIO_CLIPS)
+        return;
 
     AudioClipInstance* audio = &backend->clip_pool[clip.id];
     if (audio->active)
@@ -241,7 +255,8 @@ void Audio_Play(AudioClipHandle clip, float volume, bool loop)
 // Sets the listener to a specific position and direction
 void Audio_SetListenerPosition(Vector3 position, Vector3 forward, Vector3 up)
 {
-    if (!backend) return;
+    if (!backend)
+        return;
     
     // Miniaudio supports multiple listeners, however index 0 is the main one
     ma_engine_listener_set_position(&backend->engine, 0, position.x, position.y, position.z);
@@ -256,7 +271,8 @@ void Audio_SetListenerPosition(Vector3 position, Vector3 forward, Vector3 up)
 // Sets the position of an audio source
 void Audio_SetSourcePosition(AudioClipHandle clip, Vector3 position)
 {
-    if (!backend || clip.id == 0) return;
+    if (!backend || clip.id == 0 || clip.id >= MAX_AUDIO_CLIPS)
+        return;
 
     AudioClipInstance* audio = &backend->clip_pool[clip.id];
     if (audio->active)
@@ -270,7 +286,8 @@ void Audio_SetSourcePosition(AudioClipHandle clip, Vector3 position)
 // Sets the min and max distance for audio sources
 void Audio_SetSourceDistances(AudioClipHandle clip, float min_dist, float max_dist)
 {
-    if (!backend || clip.id == 0) return;
+    if (!backend || clip.id == 0 || clip.id >= MAX_AUDIO_CLIPS)
+        return;
 
     AudioClipInstance* audio = &backend->clip_pool[clip.id];
     if (audio->active)
@@ -287,7 +304,8 @@ void Audio_SetSourceDistances(AudioClipHandle clip, float min_dist, float max_di
 // Sets an audio source to be spatial or not
 void Audio_SetSpatial(AudioClipHandle clip, bool is_spatial)
 {
-    if (!backend || clip.id == 0) return;
+    if (!backend || clip.id == 0 || clip.id >= MAX_AUDIO_CLIPS)
+        return;
     
     AudioClipInstance* audio = &backend->clip_pool[clip.id];
     if (audio->active)
