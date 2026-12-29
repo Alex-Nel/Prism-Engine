@@ -687,7 +687,7 @@ static void OpenGL_UploadSkinUBO(OpenGL_Backend* internal, const Matrix4* bone_m
 
 
 // Uploads MaterialBlock UBO (slot 2) and binds material textures to standardized slots 0..4
-static void OpenGL_ApplyGBufferMaterial(OpenGL_Backend* internal, MaterialHandle handle, Color instance_color, bool bind_textures)
+static void OpenGL_ApplyMaterial(OpenGL_Backend* internal, MaterialHandle handle, Color instance_color, bool bind_textures)
 {
     const GLMaterial* mat = OpenGL_GetMaterial(internal, handle);
     TextureHandle albedo = {0};
@@ -1144,7 +1144,7 @@ void ExecuteGBufferPass(OpenGL_Backend* internal, uint32_t opaque_count)
 
 
         bool material_changed = current_material != cmd->material.id;
-        OpenGL_ApplyGBufferMaterial(internal, cmd->material, cmd->color, material_changed);
+        OpenGL_ApplyMaterial(internal, cmd->material, cmd->color, material_changed);
         current_material = cmd->material.id;
 
         GLSL_DrawBlock draw_block = {
@@ -1586,7 +1586,7 @@ static void OpenGL_RenderCommandBatchMode(OpenGL_Backend* internal, uint32_t sta
         }
 
         bool material_changed = current_material != cmd->material.id;
-        OpenGL_ApplyGBufferMaterial(internal, cmd->material, cmd->color, material_changed);
+        OpenGL_ApplyMaterial(internal, cmd->material, cmd->color, material_changed);
         current_material = cmd->material.id;
 
         GLSL_DrawBlock draw_block = {

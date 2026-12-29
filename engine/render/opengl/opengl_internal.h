@@ -122,27 +122,12 @@ typedef struct GLMesh
 
 
 
-// Structs for holding shaders for OpenGL
-
-typedef struct GLUniformCacheEntry
-{
-    char* name;
-    uint32_t hash;
-    GLint location;
-} GLUniformCacheEntry;
-
-typedef struct GLUniformCache
-{
-    GLUniformCacheEntry* entries;
-    uint32_t count;
-    uint32_t capacity;
-} GLUniformCache;
+// Struct for holding shaders for OpenGL
 
 typedef struct GLShader
 {
     GLuint program;
     bool active;
-    GLUniformCache uniforms;
 } GLShader;
 
 
@@ -363,9 +348,6 @@ typedef struct OpenGL_Backend
     uint32_t quad_vao;
     uint32_t quad_vbo;
 
-    uint32_t shader_high_watermark;
-    GLShader* last_uniform_shader;
-
     Render_LogFn log_fn;
     void* log_user_data;
     
@@ -484,7 +466,6 @@ void OpenGL_DestroyEnvMapInternal(OpenGL_Backend* internal, EnvironmentMapHandle
 ShaderHandle OpenGL_CreateShader(Renderer* r, const RenderShaderDesc* desc);
 ShaderHandle OpenGL_CompileInternalShader(OpenGL_Backend* internal, const char* name, const char* vertex_src, const char* geom_src, const char* fragment_src);
 void OpenGL_DestroyShader(Renderer* r, ShaderHandle shader);
-GLint OpenGL_GetCachedUniformLocation(OpenGL_Backend* internal, GLuint program, const char* name);
 void OpenGL_BindShaderSlots(GLuint program);
 void OpenGL_UploadUBO(OpenGL_Backend* internal, OpenGL_UBOSlot slot, const void* data, size_t size);
 

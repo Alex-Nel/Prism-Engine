@@ -657,150 +657,6 @@ EnvironmentMapHandle OpenGL_CreateEnvironmentMap(Renderer* r, const RenderEnviro
 
 
 
-
-// Hashes a uniform name for the per-program location cache.
-static uint32_t OpenGL_HashUniformName(const char* name)
-{
-    uint32_t hash = 2166136261u;
-    while (*name)
-    {
-        hash ^= (uint8_t)*name++;
-        hash *= 16777619u;
-    }
-    return hash;
-}
-
-
-
-
-
-// Rebuilds a shader's open-addressed uniform table at a larger power-of-two size.
-static bool OpenGL_ReserveUniformCache(GLUniformCache* cache, uint32_t new_capacity)
-{
-    GLUniformCacheEntry* new_entries = (GLUniformCacheEntry*)calloc(new_capacity, sizeof(GLUniformCacheEntry));
-    if (!new_entries)
-        return false;
-
-    for (uint32_t i = 0; i < cache->capacity; i++)
-    {
-        GLUniformCacheEntry entry = cache->entries[i];
-        if (!entry.name)
-            continue;
-    
-        uint32_t slot = entry.hash & (new_capacity - 1);
-        while (new_entries[slot].name)
-            slot = (slot + 1) & (new_capacity - 1);
-    
-        new_entries[slot] = entry;
-    }
-    
-    free(cache->entries);
-    cache->entries = new_entries;
-    cache->capacity = new_capacity;
-    
-    return true;
-}
-
-
-
-
-
-// Releases every copied uniform name owned by a shader.
-static void OpenGL_ClearUniformCache(GLUniformCache* cache)
-{
-    if (!cache)
-        return;
-
-    for (uint32_t i = 0; i < cache->capacity; i++)
-        free(cache->entries[i].name);
-    
-    free(cache->entries);
-    memset(cache, 0, sizeof(*cache));
-}
-
-
-
-
-
-// Returns a cached uniform location, including cached -1 results for absent uniforms.
-GLint OpenGL_GetCachedUniformLocation(OpenGL_Backend* internal, GLuint program, const char* name)
-{
-    if (!internal || program == 0 || !name)
-        return -1;
-
-    GLShader* shader = internal->last_uniform_shader;
-    if (!shader || !shader->active || shader->program != program)
-    {
-        shader = NULL;
-        
-        for (uint32_t i = 1; i <= internal->shader_high_watermark; i++)
-        {
-            GLShader* candidate = &internal->shader_pool[i];
-            if (candidate->active && candidate->program == program)
-            {
-                shader = candidate;
-                break;
-            }
-        }
-
-        internal->last_uniform_shader = shader;
-    }
-
-
-    // Programs not owned by the renderer are uncommon, but remain supported.
-    if (!shader)
-        return glGetUniformLocation(program, name);
-    
-    GLUniformCache* cache = &shader->uniforms;
-    uint32_t hash = OpenGL_HashUniformName(name);
-    
-    if (cache->capacity == 0 && !OpenGL_ReserveUniformCache(cache, 32))
-        return glGetUniformLocation(program, name);
-    
-    uint32_t slot = hash & (cache->capacity - 1);
-    while (cache->entries[slot].name)
-    {
-        GLUniformCacheEntry* entry = &cache->entries[slot];
-        if (entry->hash == hash && strcmp(entry->name, name) == 0)
-            return entry->location;
-        
-        slot = (slot + 1) & (cache->capacity - 1);
-    }
-
-    if ((cache->count + 1) * 10 >= cache->capacity * 7)
-    {
-        if (!OpenGL_ReserveUniformCache(cache, cache->capacity * 2))
-            return glGetUniformLocation(program, name);
-        
-        slot = hash & (cache->capacity - 1);
-        while (cache->entries[slot].name)
-            slot = (slot + 1) & (cache->capacity - 1);
-    }
-
-    GLint location = glGetUniformLocation(program, name);
-    size_t name_length = strlen(name) + 1;
-    char* copied_name = (char*)malloc(name_length);
-    if (!copied_name)
-        return location;
-
-    memcpy(copied_name, name, name_length);
-    cache->entries[slot].name = copied_name;
-    cache->entries[slot].hash = hash;
-    cache->entries[slot].location = location;
-    cache->count++;
-    
-    return location;
-}
-
-
-
-
-
-
-
-
-
-
 // Uploads vertex and fragment shaders to the GPU to make a complete shader. Returns a handle
 ShaderHandle OpenGL_CreateShader(Renderer* r, const RenderShaderDesc* desc)
 {
@@ -879,12 +735,13 @@ ShaderHandle OpenGL_CreateShader(Renderer* r, const RenderShaderDesc* desc)
         glGetProgramInfoLog(shader->program, 512, NULL, infoLog);
         OpenGL_LogError(internal, "ERROR: Shader Program Linking Failed.\nInfo: %s\n", infoLog);
     }
+    else
+    {
+        OpenGL_BindShaderSlots(shader->program);
+    }
 
     glDeleteShader(vs);
     glDeleteShader(fs);
-
-    if (id > internal->shader_high_watermark)
-        internal->shader_high_watermark = id;
 
     return (ShaderHandle){id};
 }
@@ -1075,9 +932,6 @@ ShaderHandle OpenGL_CompileInternalShader(OpenGL_Backend* internal, const char* 
     shader->program = program;
     shader->active = true;
 
-    if (slot > internal->shader_high_watermark)
-        internal->shader_high_watermark = slot;
-
     return (ShaderHandle){slot};
 }
 
@@ -1099,11 +953,6 @@ void OpenGL_DestroyShader(Renderer* r, ShaderHandle shader)
     // Only delete if the slot is actually in use
     if (gl_shader->active)
     {
-        if (internal->last_uniform_shader == gl_shader)
-            internal->last_uniform_shader = NULL;
-
-        OpenGL_ClearUniformCache(&gl_shader->uniforms);
-
         // Tell OpenGL to free the GPU memory
         glDeleteProgram(gl_shader->program);
 
