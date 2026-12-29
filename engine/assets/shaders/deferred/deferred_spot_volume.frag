@@ -5,25 +5,27 @@ out vec4 FragColor;
 uniform sampler2D gPosition;
 uniform sampler2D gNormal;
 uniform sampler2D gAlbedoSpec;
-uniform vec3 u_ViewPos;
-
-// --- Single Spot Light Uniforms ---
-uniform vec2 u_ScreenSize;
-uniform vec3 u_LightPos;
-uniform vec3 u_LightDir;
-uniform vec3 u_LightColor;
-uniform float u_Intensity;
-uniform float u_Constant;
-uniform float u_Linear;
-uniform float u_Quadratic;
-uniform float u_Radius;
-uniform float u_CutOff;
-uniform float u_OuterCutOff;
-
-// --- Shadow Uniforms ---
 uniform sampler2DArrayShadow spotShadowMap;
-uniform mat4 u_LightSpaceMatrix;
-uniform int u_ShadowIndex;
+
+layout (std140) uniform FrameBlock
+{
+    mat4 u_View;
+    mat4 u_Projection;
+    vec4 u_ViewPosGamma; // xyz = viewPos
+    vec4 u_ScreenTone;   // xy = screenSize
+    vec4 u_Ambient;
+    ivec4 u_DebugParams;
+};
+
+layout (std140) uniform PassBlock
+{
+    vec4 u_PosIntensity;     // xyz = pos, w = intensity
+    vec4 u_DirCutOff;        // xyz = dir, w = innerCutOff
+    vec4 u_ColorOuter;       // xyz = color, w = outerCutOff
+    vec4 u_AttenuationRad;   // x = constant, y = linear, z = quadratic, w = radius
+    mat4 u_SpotLightSpaceMatrix;
+    ivec4 u_Shadow;          // x = shadowIndex (-1 if none)
+};
 
 
 
@@ -50,14 +52,14 @@ vec2 VogelDiskSample(int sampleIndex, int samplesCount, float phi)
 // Calculates the spot shadow
 float CalculateSpotShadow(vec3 fragPos, vec3 normal, vec3 lightDir)
 {
-    if (u_ShadowIndex < 0)
+    if (u_Shadow.x < 0)
         return 0.0;
 
     // A standard perspective shadow bias
     float NdotL = max(dot(normal, lightDir), 0.0);
     vec3 offsetPos = fragPos + normal * (0.05 * (1.0 - NdotL) + 0.01);
     
-    vec4 fragPosLightSpace = u_LightSpaceMatrix * vec4(offsetPos, 1.0);
+    vec4 fragPosLightSpace = u_SpotLightSpaceMatrix * vec4(offsetPos, 1.0);
     if (fragPosLightSpace.w <= 0.0)
         return 0.0;
 
@@ -84,7 +86,7 @@ float CalculateSpotShadow(vec3 fragPos, vec3 normal, vec3 lightDir)
     {
         vec2 offset = VogelDiskSample(i, NUM_SAMPLES, phi) * texelSizeUV * filterRadius;
         // Pass u_ShadowIndex as the array layer
-        float lit = texture(spotShadowMap, vec4(projCoords.xy + offset, float(u_ShadowIndex), projCoords.z));
+        float lit = texture(spotShadowMap, vec4(projCoords.xy + offset, float(u_Shadow.x), projCoords.z));
         shadow += 1.0 - lit;
     }
     
@@ -161,7 +163,7 @@ vec3 FresnelSchlick(float cosTheta, vec3 F0)
 
 void main()
 {
-    vec2 TexCoords = gl_FragCoord.xy / u_ScreenSize;
+    vec2 TexCoords = gl_FragCoord.xy / u_ScreenTone.xy;
 
     vec3 fragPos = texture(gPosition, TexCoords).xyz;
     vec3 normal = texture(gNormal, TexCoords).xyz;
@@ -173,26 +175,27 @@ void main()
     if (length(normal) < 0.1)
         discard;
 
-    float distance = length(u_LightPos - fragPos);
-    if (distance > u_Radius)
+    float radius = u_AttenuationRad.w;
+    float distance = length(u_PosIntensity.xyz - fragPos);
+    if (distance > radius)
         discard;
 
-    float radiusFade = 1.0 - smoothstep(u_Radius * 0.8, u_Radius, distance);
+    float radiusFade = 1.0 - smoothstep(radius * 0.8, radius, distance);
     
-    vec3 lightDir = normalize(u_LightPos - fragPos);
+    vec3 lightDir = normalize(u_PosIntensity.xyz - fragPos);
 
     // Spotlight Soft Edges Intensity (angular smoothstep using true physical cone angles in radians)
-    float theta = dot(lightDir, normalize(-u_LightDir));
-    float spotIntensity = smoothstep(u_OuterCutOff, u_CutOff, theta);
+    float theta = dot(lightDir, normalize(-u_DirCutOff.xyz));
+    float spotIntensity = smoothstep(u_ColorOuter.w, u_DirCutOff.w, theta);
     if (spotIntensity <= 0.0)
         discard;
 
-    vec3 viewDir = normalize(u_ViewPos - fragPos);
+    vec3 viewDir = normalize(u_ViewPosGamma.xyz - fragPos);
     vec3 halfVector = normalize(lightDir + viewDir);
 
     // Calculate attenuation
-    float attenuation = 1.0 / (u_Constant + u_Linear * distance + u_Quadratic * (distance * distance));    
-    vec3 radiance = u_LightColor * u_Intensity * attenuation * spotIntensity * radiusFade;
+    float attenuation = 1.0 / (u_AttenuationRad.x + u_AttenuationRad.y * distance + u_AttenuationRad.z * (distance * distance));    
+    vec3 radiance = u_ColorOuter.rgb * u_PosIntensity.w * attenuation * spotIntensity * radiusFade;
 
     // F0 represents the base reflectivity of the surface
     // Non-metals use 0.04. Metals use their albedo color

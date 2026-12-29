@@ -8,32 +8,30 @@ uniform sampler2D gPosition;
 uniform sampler2D gNormal;
 uniform sampler2D gAlbedoSpec;
 uniform sampler2D ssaoMap;
-uniform bool u_EnableSSAO;
 
 // --- IBL Inputs ---
-uniform bool u_HasIBL;
 uniform samplerCube irradianceMap;
 uniform samplerCube prefilterMap;
 uniform sampler2D brdfLUT;
-uniform int u_IBLDebugMode; // 0 = disabled, 1 = Reinhard-compressed RGB, 2 = logarithmic luminance.
-
-// --- Global Uniforms ---
-uniform vec3 u_ViewPos;
-
-// --- Arrays & Counts ---
-#define MAX_DIR_LIGHTS 4
-#define MAX_SHADOW_CASCADES 4
 
 // Comparison sampler: hardware does the depth test + bilinear PCF per tap.
 uniform sampler2DArrayShadow shadowMap;
-uniform mat4 u_LightSpaceMatrices[MAX_SHADOW_CASCADES];
-uniform float u_ShadowTexelSizes[MAX_SHADOW_CASCADES];
-uniform float u_CascadeSplits[MAX_SHADOW_CASCADES - 1];
-uniform int u_ShadowCascadeCount;
-uniform mat4 u_View;
-uniform float u_ShadowCameraNear;
-uniform float u_CascadeBlendFraction;
-uniform float u_ShadowMaxDistance;
+
+// --- Arrays & Counts ---
+#define MAX_DIR_LIGHTS 4
+#define MAX_POINT_LIGHTS 8
+#define MAX_SPOT_LIGHTS 8
+#define MAX_SHADOW_CASCADES 4
+
+layout (std140) uniform FrameBlock
+{
+    mat4 u_View;
+    mat4 u_Projection;
+    vec4 u_ViewPosGamma; // xyz = viewPos, w = gamma
+    vec4 u_ScreenTone;   // xy = screenSize, z = exposure, w = enableSSAO
+    vec4 u_Ambient;      // xyz = globalAmbientColor, w = globalAmbientIllumination
+    ivec4 u_DebugParams; // x = iblDebugMode, y = hasGlobalIBL
+};
 
 
 
@@ -43,19 +41,42 @@ uniform float u_ShadowMaxDistance;
 
 struct DirLight
 {
-    vec3 direction;
-    vec3 color;
-    float intensity;
-    float ambientStrength;
-    int castsShadows;
+    vec4 directionIntensity; // xyz = direction, w = intensity
+    vec4 colorAmbient;       // xyz = color, w = ambientStrength
+    ivec4 flags;             // x = castsShadows
+};
+
+struct PointLight
+{
+    vec4 posIntensity;
+    vec4 colorRadius;
+    vec4 attenuation;
+    ivec4 shadow;
+};
+
+struct SpotLight
+{
+    vec4 posIntensity;
+    vec4 dirCutOff;
+    vec4 colorOuter;
+    vec4 attenuationRad;
+    mat4 lightSpaceMatrix;
+    ivec4 shadow;
 };
 
 
 
-uniform DirLight u_DirLights[MAX_DIR_LIGHTS];
-uniform int u_DirLightCount;
-uniform vec3 u_GlobalAmbientColor;
-uniform float u_GlobalAmbientIllumination;
+layout (std140) uniform LightingBlock
+{
+    DirLight u_DirLights[MAX_DIR_LIGHTS];
+    PointLight u_PointLights[MAX_POINT_LIGHTS];
+    SpotLight u_SpotLights[MAX_SPOT_LIGHTS];
+    mat4 u_LightSpaceMatrices[MAX_SHADOW_CASCADES];
+    vec4 u_ShadowTexelSizes;
+    vec4 u_CascadeSplits;
+    vec4 u_ShadowParams; // x = cameraNear, y = blendFraction, z = maxDistance
+    ivec4 u_LightCounts; // x = dirCount, y = pointCount, z = spotCount, w = shadowCascadeCount
+};
 
 
 
@@ -81,18 +102,18 @@ float GetViewDepth(vec3 fragPos)
 // Selects a shadow cascade from a fragment position
 int SelectShadowCascade(float viewDepth)
 {
-    if (u_ShadowCascadeCount <= 1)
+    if (u_LightCounts.w <= 1)
         return 0;
 
     for (int i = 0; i < MAX_SHADOW_CASCADES - 1; ++i)
     {
-        if (i >= u_ShadowCascadeCount - 1)
+        if (i >= u_LightCounts.w - 1)
             break;
         if (viewDepth < u_CascadeSplits[i])
             return i;
     }
 
-    return u_ShadowCascadeCount - 1;
+    return u_LightCounts.w - 1;
 }
 
 
@@ -194,27 +215,28 @@ float SampleCascadeShadow(int cascade, vec3 fragPos, vec3 normal, vec3 lightDir)
 // Calculates if the pixel is in shadow (0.0 = bright, 1.0 = shadowed)
 float ShadowCalculation(vec3 fragPos, vec3 normal, vec3 lightDir)
 {
-    if (u_ShadowCascadeCount <= 0)
+    int cascadeCount = u_LightCounts.w;
+    if (cascadeCount <= 0)
         return 0.0;
     
     float receivesShadows = texture(gNormal, TexCoords).a;
     if (receivesShadows < 0.0) 
         return 0.0;
 
-    if (u_ShadowCascadeCount <= 1)
+    if (cascadeCount <= 1)
         return SampleCascadeShadow(0, fragPos, normal, lightDir);
 
     float viewDepth = GetViewDepth(fragPos);
     int cascade = SelectShadowCascade(viewDepth);
     float shadow = SampleCascadeShadow(cascade, fragPos, normal, lightDir);
 
-    if (cascade >= u_ShadowCascadeCount - 1)
+    if (cascade >= cascadeCount - 1)
         return shadow;
 
     float splitFar = u_CascadeSplits[cascade];
-    float splitNear = (cascade == 0) ? u_ShadowCameraNear : u_CascadeSplits[cascade - 1];
+    float splitNear = (cascade == 0) ? u_ShadowParams.x : u_CascadeSplits[cascade - 1];
     float sliceDepth = splitFar - splitNear;
-    float blendRange = sliceDepth * u_CascadeBlendFraction;
+    float blendRange = sliceDepth * u_ShadowParams.y;
     float blendStart = splitFar - blendRange;
 
     if (viewDepth > blendStart && CascadeCoversFragment(cascade + 1, fragPos))
@@ -226,8 +248,8 @@ float ShadowCalculation(vec3 fragPos, vec3 normal, vec3 lightDir)
 
 
     // Fade shadows out in the distance
-    float distanceToCam = length(u_ViewPos - fragPos);
-    float fadeStart = max(u_ShadowMaxDistance - 30.0, 0.0); // Start fading 30 units before the edge
+    float distanceToCam = length(u_ViewPosGamma.xyz - fragPos);
+    float fadeStart = max(u_ShadowParams.z - 30.0, 0.0); // Start fading 30 units before the edge
     
     if (distanceToCam > fadeStart) 
     {
@@ -324,11 +346,11 @@ vec3 FresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness)
 // PBR Directional Light calculation:
 vec3 CalcDirLight(DirLight light, vec3 normal, vec3 viewDir, float ao, vec3 albedo, float metallic, float roughness, vec3 fragPos)
 {
-    vec3 lightDir = normalize(-light.direction);
+    vec3 lightDir = normalize(-light.directionIntensity.xyz);
     vec3 halfVector = normalize(lightDir + viewDir);
 
     // Radiance of a directional light is just its color * intensity (no distance attenuation)
-    vec3 radiance = light.color * light.intensity;
+    vec3 radiance = light.colorAmbient.rgb * light.directionIntensity.w;
 
     vec3 F0 = vec3(0.04); 
     F0 = mix(F0, albedo, metallic);
@@ -349,10 +371,10 @@ vec3 CalcDirLight(DirLight light, vec3 normal, vec3 viewDir, float ao, vec3 albe
     vec3 Lo = (kD * albedo + specular) * radiance * NdotL;
 
     // Ambient lighting (scaled proportionally for PBR sRGB workflow so 0.1 strength produces rich, realistic shadows instead of flat gray interiors)
-    vec3 ambient = light.color * (light.ambientStrength * 0.30) * albedo * ao;
+    vec3 ambient = light.colorAmbient.rgb * (light.colorAmbient.w * 0.30) * albedo * ao;
 
     float shadow = 0.0;
-    if (light.castsShadows == 1)
+    if (light.flags.x == 1)
         shadow = ShadowCalculation(fragPos, normal, lightDir);
         
     return ambient + (1.0 - shadow) * Lo;
@@ -388,16 +410,17 @@ void main()
 
     vec3 normal = normalize(sampledNormal);
     float ao = abs(texture(gNormal, TexCoords).a);
-    if (u_EnableSSAO)
+    if (u_ScreenTone.w > 0.5)
         ao *= texture(ssaoMap, TexCoords).r;
 
-    vec3 viewDir = normalize(u_ViewPos - fragPos);
+    vec3 viewDir = normalize(u_ViewPosGamma.xyz - fragPos);
 
     // Fallback Flat Ambient
-    vec3 globalAmbient = u_GlobalAmbientColor * u_GlobalAmbientIllumination * albedo * ao;
+    vec3 globalAmbient = u_Ambient.rgb * u_Ambient.w * albedo * ao;
 
     // Image-Based Lighting
-    if (u_HasIBL)
+    bool hasIBL = u_DebugParams.y != 0;
+    if (hasIBL)
     {
         vec3 F0 = vec3(0.04); 
         F0 = mix(F0, albedo, metallic);
@@ -416,14 +439,14 @@ void main()
         vec2 brdf  = texture(brdfLUT, vec2(max(dot(normal, viewDir), 0.0), roughness)).rg;
         vec3 specular = prefilteredColor * (F * brdf.x + brdf.y);
         
-        globalAmbient = (kD * diffuse + specular) * ao * u_GlobalAmbientIllumination;
+        globalAmbient = (kD * diffuse + specular) * ao * u_Ambient.w;
     }
     
     vec3 totalLight = globalAmbient;
 
     for (int i = 0; i < MAX_DIR_LIGHTS; i++)
     {
-        if (i >= u_DirLightCount)
+        if (i >= u_LightCounts.x)
             break;
         totalLight += CalcDirLight(u_DirLights[i], normal, viewDir, ao, albedo, metallic, roughness, fragPos);
     }
@@ -432,10 +455,10 @@ void main()
     FragColor = vec4(totalLight, 1.0);
 
     // Raw irradiance is commonly greater than 1.0 and therefore appears white after the normal ACES post pass.
-    if (u_HasIBL && u_IBLDebugMode != 0)
+    if (hasIBL && u_DebugParams.x != 0)
     {
         vec3 debugIrradiance = texture(irradianceMap, normalize(normal)).rgb;
-        if (u_IBLDebugMode == 1)
+        if (u_DebugParams.x == 1)
         {
             FragColor = vec4(debugIrradiance / (debugIrradiance + vec3(1.0)), 1.0);
         }

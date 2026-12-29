@@ -60,7 +60,7 @@ typedef struct GLSL_FrameBlock
     float   view_pos_gamma[4]; // xyz = viewPos, w = gamma
     float   screen_tone[4];    // xy = screenSize, z = exposure, w = enableSSAO (0.0 or 1.0)
     float   ambient[4];        // xyz = globalAmbientColor, w = globalAmbientIllumination
-    int32_t debug_params[4];   // x = iblDebugMode
+    int32_t debug_params[4];   // x = iblDebugMode, y = hasGlobalIBL
 } GLSL_FrameBlock;
 _Static_assert(sizeof(GLSL_FrameBlock) == 192, "GLSL_FrameBlock std140 size mismatch");
 
@@ -88,6 +88,57 @@ _Static_assert(sizeof(GLSL_MaterialBlock) == 48, "GLSL_MaterialBlock std140 size
 
 
 
+// Light structs (std140 vec4/ivec4 packed, shared by LightingBlock and Deferred volume PassBlocks)
+typedef struct GLSL_DirLight
+{
+    float   direction_intensity[4]; // xyz = direction, w = intensity
+    float   color_ambient[4];       // xyz = color, w = ambientStrength
+    int32_t flags[4];               // x = castsShadows
+} GLSL_DirLight;
+_Static_assert(sizeof(GLSL_DirLight) == 48, "GLSL_DirLight std140 size mismatch");
+
+
+
+typedef struct GLSL_PointLight
+{
+    float   pos_intensity[4]; // xyz = position, w = intensity
+    float   color_radius[4];  // xyz = color, w = radius
+    float   attenuation[4];   // x = constant, y = linear, z = quadratic, w = farPlane
+    int32_t shadow[4];        // x = shadowIndex (-1 if none)
+} GLSL_PointLight;
+_Static_assert(sizeof(GLSL_PointLight) == 64, "GLSL_PointLight std140 size mismatch");
+
+
+
+typedef struct GLSL_SpotLight
+{
+    float   pos_intensity[4];   // xyz = position, w = intensity
+    float   dir_cutoff[4];      // xyz = direction, w = innerCutOff
+    float   color_outer[4];     // xyz = color, w = outerCutOff
+    float   attenuation_rad[4]; // x = constant, y = linear, z = quadratic, w = radius
+    Matrix4 light_space_matrix;
+    int32_t shadow[4];          // x = shadowIndex (-1 if none)
+} GLSL_SpotLight;
+_Static_assert(sizeof(GLSL_SpotLight) == 144, "GLSL_SpotLight std140 size mismatch");
+
+
+
+// Slot 3: per-view lighting and directional shadow cascade data
+typedef struct GLSL_LightingBlock
+{
+    GLSL_DirLight   dir_lights[4];
+    GLSL_PointLight point_lights[8];
+    GLSL_SpotLight  spot_lights[8];
+    Matrix4         light_space_matrices[4];
+    float           shadow_texel_sizes[4];
+    float           cascade_splits[4];
+    float           shadow_params[4]; // x = cameraNear, y = blendFraction, z = maxDistance
+    int32_t         counts[4];        // x = dirCount, y = pointCount, z = spotCount, w = shadowCascadeCount
+} GLSL_LightingBlock;
+_Static_assert(sizeof(GLSL_LightingBlock) == 2176, "GLSL_LightingBlock std140 size mismatch");
+
+
+
 // Slot 4: per-skinned-draw bone palette (kept separate from DrawBlock so static draws skip 8 KiB)
 typedef struct GLSL_SkinBlock
 {
@@ -100,6 +151,17 @@ _Static_assert(sizeof(GLSL_SkinBlock) == sizeof(Matrix4) * MAX_BONES, "GLSL_Skin
 
 
 // --- PassBlock structs (all bound to OPENGL_UBO_PASS, slot 5) ---
+
+// Deferred reflection probe volume pass (deferred_probe_volume.frag)
+typedef struct GLSL_ProbePassBlock
+{
+    float pos_blend[4]; // xyz = probePosition, w = probeBlendDistance
+    float box_min[4];   // xyz = probeBoxMin
+    float box_max[4];   // xyz = probeBoxMax
+} GLSL_ProbePassBlock;
+_Static_assert(sizeof(GLSL_ProbePassBlock) == 48, "GLSL_ProbePassBlock std140 size mismatch");
+
+
 
 // UI overlay pass (ui.vert / ui.frag)
 typedef struct GLSL_OverlayPassBlock

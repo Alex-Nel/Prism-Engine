@@ -4,8 +4,16 @@ out vec4 FragColor;
 in vec2 TexCoords;
 
 uniform sampler2D hdrLightingMap;
-uniform float u_Gamma;
-uniform float u_Exposure;
+
+layout (std140) uniform FrameBlock
+{
+    mat4 u_View;
+    mat4 u_Projection;
+    vec4 u_ViewPosGamma; // w = gamma
+    vec4 u_ScreenTone;   // z = exposure
+    vec4 u_Ambient;
+    ivec4 u_DebugParams;
+};
 
 
 
@@ -31,11 +39,11 @@ void main()
     vec3 linearLight = lightingSample.rgb;
 
     // Apply exposure
-    float exposure = u_Exposure > 0.001 ? u_Exposure : 1.0;
+    float exposure = u_ScreenTone.z > 0.001 ? u_ScreenTone.z : 1.0;
     linearLight *= exposure;
 
     vec3 mapped = ACESFilm(linearLight);
-    float gamma = u_Gamma > 0.01 ? u_Gamma : 2.2;
+    float gamma = u_ViewPosGamma.w > 0.01 ? u_ViewPosGamma.w : 2.2;
     mapped = pow(mapped, vec3(1.0 / gamma));
     
     FragColor = vec4(mapped, 1.0);

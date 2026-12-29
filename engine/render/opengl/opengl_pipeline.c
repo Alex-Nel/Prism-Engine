@@ -695,6 +695,9 @@ void OpenGL_UploadShadowUniforms(OpenGL_Backend* internal, GLuint program, const
 static void OpenGL_UploadFrameUBO(OpenGL_Backend* internal, uint32_t width, uint32_t height)
 {
     const RenderState* s = &internal->state;
+    GLEnvironmentMap* global_env = OpenGL_GetEnvMap(internal, s->env_map);
+    bool has_global_ibl = s->has_env_map && global_env && global_env->has_ibl;
+
     GLSL_FrameBlock frame_block = {
         .view = s->view_matrix,
         .projection = OpenGL_ProjectionToGL(s->projection_matrix),
@@ -706,9 +709,104 @@ static void OpenGL_UploadFrameUBO(OpenGL_Backend* internal, uint32_t width, uint
             s->settings.enable_ssao ? 1.0f : 0.0f
         },
         .ambient = { s->global_ambient_color.r, s->global_ambient_color.g, s->global_ambient_color.b, s->global_ambient_illumination },
-        .debug_params = { 0, 0, 0, 0 }
+        .debug_params = { 0, has_global_ibl ? 1 : 0, 0, 0 }
     };
+
     OpenGL_UploadUBO(internal, OPENGL_UBO_FRAME, &frame_block, sizeof(frame_block));
+}
+
+
+
+
+
+// Uploads standardized LightingBlock UBO (slot 3) with lights and directional cascade shadow data
+static void OpenGL_UploadLightingUBO(OpenGL_Backend* internal)
+{
+    const RenderState* s = &internal->state;
+    GLSL_LightingBlock block = {0};
+
+    uint32_t dir_count = s->dir_light_count;
+    if (dir_count > MAX_DIR_LIGHTS) dir_count = MAX_DIR_LIGHTS;
+    for (uint32_t i = 0; i < dir_count; i++)
+    {
+        const DirectionalLightData* dl = &s->dir_lights[i];
+        block.dir_lights[i].direction_intensity[0] = dl->direction.x;
+        block.dir_lights[i].direction_intensity[1] = dl->direction.y;
+        block.dir_lights[i].direction_intensity[2] = dl->direction.z;
+        block.dir_lights[i].direction_intensity[3] = dl->intensity;
+        block.dir_lights[i].color_ambient[0] = dl->color.r;
+        block.dir_lights[i].color_ambient[1] = dl->color.g;
+        block.dir_lights[i].color_ambient[2] = dl->color.b;
+        block.dir_lights[i].color_ambient[3] = dl->ambient_strength;
+        block.dir_lights[i].flags[0] = dl->casts_shadows ? 1 : 0;
+    }
+
+    uint32_t point_count = s->point_light_count;
+    if (point_count > OPENGL_FORWARD_MAX_POINT_LIGHTS) point_count = OPENGL_FORWARD_MAX_POINT_LIGHTS;
+    for (uint32_t i = 0; i < point_count; i++)
+    {
+        const PointLightData* pl = &s->point_lights[i];
+        block.point_lights[i].pos_intensity[0] = pl->position.x;
+        block.point_lights[i].pos_intensity[1] = pl->position.y;
+        block.point_lights[i].pos_intensity[2] = pl->position.z;
+        block.point_lights[i].pos_intensity[3] = pl->intensity;
+        block.point_lights[i].color_radius[0] = pl->color.r;
+        block.point_lights[i].color_radius[1] = pl->color.g;
+        block.point_lights[i].color_radius[2] = pl->color.b;
+        block.point_lights[i].color_radius[3] = OpenGL_LocalLightRadius(pl->color, pl->intensity, pl->constant, pl->linear, pl->quadratic);
+        block.point_lights[i].attenuation[0] = pl->constant;
+        block.point_lights[i].attenuation[1] = pl->linear;
+        block.point_lights[i].attenuation[2] = pl->quadratic;
+        block.point_lights[i].attenuation[3] = 100.0f;
+        block.point_lights[i].shadow[0] = -1;
+    }
+
+    uint32_t spot_count = s->spot_light_count;
+    if (spot_count > OPENGL_FORWARD_MAX_SPOT_LIGHTS) spot_count = OPENGL_FORWARD_MAX_SPOT_LIGHTS;
+    for (uint32_t i = 0; i < spot_count; i++)
+    {
+        const SpotLightData* sl = &s->spot_lights[i];
+        block.spot_lights[i].pos_intensity[0] = sl->position.x;
+        block.spot_lights[i].pos_intensity[1] = sl->position.y;
+        block.spot_lights[i].pos_intensity[2] = sl->position.z;
+        block.spot_lights[i].pos_intensity[3] = sl->intensity;
+        block.spot_lights[i].dir_cutoff[0] = sl->direction.x;
+        block.spot_lights[i].dir_cutoff[1] = sl->direction.y;
+        block.spot_lights[i].dir_cutoff[2] = sl->direction.z;
+        block.spot_lights[i].dir_cutoff[3] = sl->inner_cut_off;
+        block.spot_lights[i].color_outer[0] = sl->color.r;
+        block.spot_lights[i].color_outer[1] = sl->color.g;
+        block.spot_lights[i].color_outer[2] = sl->color.b;
+        block.spot_lights[i].color_outer[3] = sl->outer_cut_off;
+        block.spot_lights[i].attenuation_rad[0] = sl->constant;
+        block.spot_lights[i].attenuation_rad[1] = sl->linear;
+        block.spot_lights[i].attenuation_rad[2] = sl->quadratic;
+        block.spot_lights[i].attenuation_rad[3] = OpenGL_LocalLightRadius(sl->color, sl->intensity, sl->constant, sl->linear, sl->quadratic);
+        block.spot_lights[i].light_space_matrix = Matrix4Identity();
+        block.spot_lights[i].shadow[0] = -1;
+    }
+
+    uint32_t cascade_count = s->shadow_cascade_count;
+    if (cascade_count > MAX_SHADOW_CASCADES) cascade_count = MAX_SHADOW_CASCADES;
+    for (uint32_t i = 0; i < cascade_count; i++)
+    {
+        block.light_space_matrices[i] = OpenGL_ProjectionToGL(s->light_space_matrices[i]);
+        block.shadow_texel_sizes[i] = s->shadow_texel_world_sizes[i];
+    }
+    for (uint32_t i = 0; i < MAX_SHADOW_CASCADES - 1; i++)
+        block.cascade_splits[i] = s->cascade_splits[i];
+
+    block.shadow_params[0] = s->shadow_camera_near;
+    block.shadow_params[1] = s->cascade_blend_fraction;
+    block.shadow_params[2] = s->dir_light_count > 0 && s->dir_lights[0].shadow_max_distance > 0.0f
+        ? s->dir_lights[0].shadow_max_distance : 100.0f;
+
+    block.counts[0] = (int32_t)dir_count;
+    block.counts[1] = (int32_t)point_count;
+    block.counts[2] = (int32_t)spot_count;
+    block.counts[3] = s->settings.enable_shadows ? (int32_t)cascade_count : 0;
+
+    OpenGL_UploadUBO(internal, OPENGL_UBO_LIGHTING, &block, sizeof(block));
 }
 
 
@@ -1424,36 +1522,34 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
     GLuint def_prog = internal->shader_pool[internal->deferred.deferred_shader.id].program;
     glUseProgram(def_prog);
 
-    // Bind G-Buffer Textures
-    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, internal->ssao.gPosition); glUniform1i(OpenGL_GetCachedUniformLocation(internal, def_prog, "gPosition"), 0);
-    glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, internal->ssao.gNormal); glUniform1i(OpenGL_GetCachedUniformLocation(internal, def_prog, "gNormal"), 1);
-    glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, internal->ssao.gAlbedoSpec); glUniform1i(OpenGL_GetCachedUniformLocation(internal, def_prog, "gAlbedoSpec"), 2);
-    glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, internal->state.settings.enable_ssao ? internal->ssao.ssaoColorBufferBlur : internal->ssao.fallbackWhiteTexture); glUniform1i(OpenGL_GetCachedUniformLocation(internal, def_prog, "ssaoMap"), 3);
-    glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D_ARRAY, internal->shadow.depthMapTextureArray); glUniform1i(OpenGL_GetCachedUniformLocation(internal, def_prog, "shadowMap"), 4);
+    // Bind G-Buffer, SSAO, and shadow textures to standardized slots
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_NORMAL);
+    glBindTexture(GL_TEXTURE_2D, internal->ssao.gPosition);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_METALLIC);
+    glBindTexture(GL_TEXTURE_2D, internal->ssao.gNormal);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_ROUGHNESS);
+    glBindTexture(GL_TEXTURE_2D, internal->ssao.gAlbedoSpec);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_EMISSIVE);
+    glBindTexture(GL_TEXTURE_2D, internal->state.settings.enable_ssao ? internal->ssao.ssaoColorBufferBlur : internal->ssao.fallbackWhiteTexture);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_SHADOW_DIR);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, internal->shadow.depthMapTextureArray);
 
     GLEnvironmentMap* global_env = OpenGL_GetEnvMap(internal, internal->state.env_map);
     bool has_global_ibl = internal->state.has_env_map && global_env && global_env->has_ibl;
+    const int ibl_debug_mode = 0;
 
-    // Bind IBL Maps
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, def_prog, "u_HasIBL"), has_global_ibl ? 1 : 0);
-    const int ibl_debug_mode = 0; // Set to 1 for compressed RGB irradiance or 2 for logarithmic luminance.
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, def_prog, "u_IBLDebugMode"), ibl_debug_mode);
     if (has_global_ibl)
     {
-        glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_CUBE_MAP, OpenGL_TextureGL(internal, global_env->irradiance)); glUniform1i(OpenGL_GetCachedUniformLocation(internal, def_prog, "irradianceMap"), 5);
-        glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_CUBE_MAP, OpenGL_TextureGL(internal, global_env->prefilter)); glUniform1i(OpenGL_GetCachedUniformLocation(internal, def_prog, "prefilterMap"), 6);
-        glActiveTexture(GL_TEXTURE7); glBindTexture(GL_TEXTURE_2D, OpenGL_TextureGL(internal, global_env->brdf_lut)); glUniform1i(OpenGL_GetCachedUniformLocation(internal, def_prog, "brdfLUT"), 7);
+        glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_IBL_IRRADIANCE);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, OpenGL_TextureGL(internal, global_env->irradiance));
+        glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_IBL_PREFILTER);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, OpenGL_TextureGL(internal, global_env->prefilter));
+        glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_IBL_BRDF_LUT);
+        glBindTexture(GL_TEXTURE_2D, OpenGL_TextureGL(internal, global_env->brdf_lut));
     }
     
-    // Upload Uniforms
-    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, def_prog, "u_View"), 1, GL_FALSE, (float*)&internal->state.view_matrix);
-    glUniform3fv(OpenGL_GetCachedUniformLocation(internal, def_prog, "u_ViewPos"), 1, (float*)&internal->state.camera_pos);
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, def_prog, "u_EnableSSAO"), internal->state.settings.enable_ssao ? 1 : 0);
-    OpenGL_UploadCommonUniforms(internal, def_prog, &internal->state);
-
-    OpenGL_UploadShadowUniforms(internal, def_prog, &internal->state);
-
-    OpenGL_UploadDirectionalLightUniforms(internal, def_prog, &internal->state);
+    OpenGL_UploadFrameUBO(internal, internal->state.render_width, internal->state.render_height);
+    OpenGL_UploadLightingUBO(internal);
 
     glDisable(GL_DEPTH_TEST);
     glBindVertexArray(internal->quad_vao);
@@ -1466,30 +1562,11 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
         GLuint probe_program = internal->shader_pool[internal->deferred.probe_volume_shader.id].program;
         glUseProgram(probe_program);
 
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, probe_program, "gPosition"), 0);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, probe_program, "gNormal"), 1);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, probe_program, "gAlbedoSpec"), 2);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, probe_program, "ssaoMap"), 3);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, probe_program, "localIrradianceMap"), 4);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, probe_program, "localPrefilterMap"), 5);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, probe_program, "globalIrradianceMap"), 6);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, probe_program, "globalPrefilterMap"), 7);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, probe_program, "brdfLUT"), 8);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, probe_program, "u_IBLDebugMode"), ibl_debug_mode);
-
-        glUniform3fv(OpenGL_GetCachedUniformLocation(internal, probe_program, "u_ViewPos"), 1, (float*)&internal->state.camera_pos);
-        glUniform2f(OpenGL_GetCachedUniformLocation(internal, probe_program, "u_ScreenSize"), (float)internal->state.render_width, (float)internal->state.render_height);
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, probe_program, "u_EnableSSAO"), internal->state.settings.enable_ssao ? 1 : 0);
-        OpenGL_UploadCommonUniforms(internal, probe_program, &internal->state);
-
-        bool has_global_ibl = internal->state.has_env_map && global_env && global_env->has_ibl;
-        glUniform1i(OpenGL_GetCachedUniformLocation(internal, probe_program, "u_HasGlobalIBL"), has_global_ibl ? 1 : 0);
-
-        glActiveTexture(GL_TEXTURE6);
+        glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_IBL_IRRADIANCE);
         glBindTexture(GL_TEXTURE_CUBE_MAP, has_global_ibl ? OpenGL_TextureGL(internal, global_env->irradiance) : 0);
-        glActiveTexture(GL_TEXTURE7);
+        glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_IBL_PREFILTER);
         glBindTexture(GL_TEXTURE_CUBE_MAP, has_global_ibl ? OpenGL_TextureGL(internal, global_env->prefilter) : 0);
-        glActiveTexture(GL_TEXTURE8);
+        glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_IBL_BRDF_LUT);
         glBindTexture(GL_TEXTURE_2D, has_global_ibl ? OpenGL_TextureGL(internal, global_env->brdf_lut) : 0);
 
         glEnable(GL_BLEND);
@@ -1515,24 +1592,26 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
             if (!captured_env || captured_env->irradiance.id == 0)
                 continue;
 
-            glActiveTexture(GL_TEXTURE4);
+            glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_PROBE_IRRADIANCE);
             glBindTexture(GL_TEXTURE_CUBE_MAP, OpenGL_TextureGL(internal, captured_env->irradiance));
-            glActiveTexture(GL_TEXTURE5);
+            glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_PROBE_PREFILTER);
             glBindTexture(GL_TEXTURE_CUBE_MAP, OpenGL_TextureGL(internal, captured_env->prefilter));
 
             if (!has_global_ibl && captured_env->brdf_lut.id != 0)
             {
-                glActiveTexture(GL_TEXTURE8);
-                 glBindTexture(GL_TEXTURE_2D, OpenGL_TextureGL(internal, captured_env->brdf_lut));
+                glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_IBL_BRDF_LUT);
+                glBindTexture(GL_TEXTURE_2D, OpenGL_TextureGL(internal, captured_env->brdf_lut));
             }
 
             Vector3 box_min = Vector3Subtract(probe->position, probe->box_extents);
             Vector3 box_max = Vector3Add(probe->position, probe->box_extents);
 
-            glUniform3fv(OpenGL_GetCachedUniformLocation(internal, probe_program, "u_ProbePosition"), 1, (float*)&probe->position);
-            glUniform3fv(OpenGL_GetCachedUniformLocation(internal, probe_program, "u_ProbeBoxMin"), 1, (float*)&box_min);
-            glUniform3fv(OpenGL_GetCachedUniformLocation(internal, probe_program, "u_ProbeBoxMax"), 1, (float*)&box_max);
-            glUniform1f(OpenGL_GetCachedUniformLocation(internal, probe_program, "u_ProbeBlendDistance"), probe->blend_distance);
+            GLSL_ProbePassBlock probe_block = {
+                .pos_blend = { probe->position.x, probe->position.y, probe->position.z, probe->blend_distance },
+                .box_min   = { box_min.x, box_min.y, box_min.z, 0.0f },
+                .box_max   = { box_max.x, box_max.y, box_max.z, 0.0f }
+            };
+            OpenGL_UploadUBO(internal, OPENGL_UBO_PASS, &probe_block, sizeof(probe_block));
             OpenGL_TrackedDrawArrays(internal, GL_TRIANGLES, 0, 6);
         }
 
@@ -1548,20 +1627,7 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
     GLuint vol_prog = internal->shader_pool[internal->deferred.volume_shader.id].program;
     glUseProgram(vol_prog);
 
-    // Re-bind G-Buffer to the new shader (0, 1, 2)
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, vol_prog, "gPosition"), 0);
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, vol_prog, "gNormal"), 1);
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, vol_prog, "gAlbedoSpec"), 2);
-
-    Matrix4 gl_proj = OpenGL_ProjectionToGL(internal->state.projection_matrix);
-    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_View"), 1, GL_FALSE, (float*)&internal->state.view_matrix);
-    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_Projection"), 1, GL_FALSE, (float*)&gl_proj);
-    glUniform3fv(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_ViewPos"), 1, (float*)&internal->state.camera_pos);
-    glUniform2f(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_ScreenSize"), (float)internal->state.render_width, (float)internal->state.render_height);
-
-    glActiveTexture(GL_TEXTURE6); 
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, vol_prog, "pointShadowMap"), 6);
-
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_SHADOW_POINT);
 
     // --- Additive Blending ---
     glEnable(GL_BLEND);
@@ -1576,17 +1642,13 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
     {
         PointLightData* pl = &internal->state.point_lights[i];
 
+        int32_t shadow_idx = -1;
         if (internal->state.settings.enable_shadows && pl->casts_shadows && shadow_point_index < MAX_SHADOW_CASTING_POINT_LIGHTS)
         {
             glBindTexture(GL_TEXTURE_CUBE_MAP, internal->shadow.pointDepthMaps[shadow_point_index]);
-            glUniform1i(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_ShadowIndex"), shadow_point_index);
+            shadow_idx = shadow_point_index;
             shadow_point_index++;
         }
-        else
-        {
-            glUniform1i(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_ShadowIndex"), -1);
-        }
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_FarPlane"), 100.0f); // Match the projection matrix
 
         float radius = OpenGL_LocalLightRadius(pl->color, pl->intensity, pl->constant, pl->linear, pl->quadratic);
 
@@ -1595,22 +1657,24 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
 
         float volume_radius = radius * 1.2f;
 
-        // Transform the Sphere (Scale -> Translate)
         Matrix4 model = Matrix4Translate(pl->position);
         model = Matrix4Multiply(model, Matrix4Scale((Vector3){volume_radius, volume_radius, volume_radius}));
 
-        glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_Model"), 1, GL_FALSE, (float*)&model);
+        GLSL_DrawBlock draw_block = {
+            .model = model,
+            .light_space_matrix = Matrix4Identity(),
+            .flags = { 0.0f, 0.0f, 0.0f, 0.0f }
+        };
+        OpenGL_UploadUBO(internal, OPENGL_UBO_DRAW, &draw_block, sizeof(draw_block));
 
-        // Upload exactly one light's data
-        glUniform3fv(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_LightPos"), 1, (float*)&pl->position);
-        glUniform3fv(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_LightColor"), 1, (float*)&pl->color);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_Intensity"), pl->intensity);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_Constant"), pl->constant);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_Linear"), pl->linear);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_Quadratic"), pl->quadratic);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, vol_prog, "u_Radius"), radius);
+        GLSL_PointLight pt_block = {
+            .pos_intensity = { pl->position.x, pl->position.y, pl->position.z, pl->intensity },
+            .color_radius  = { pl->color.r, pl->color.g, pl->color.b, radius },
+            .attenuation   = { pl->constant, pl->linear, pl->quadratic, 100.0f },
+            .shadow        = { shadow_idx, 0, 0, 0 }
+        };
+        OpenGL_UploadUBO(internal, OPENGL_UBO_PASS, &pt_block, sizeof(pt_block));
 
-        // Draw Sphere
         OpenGL_TrackedDrawElements(internal, GL_TRIANGLES, internal->deferred.sphere_index_count, GL_UNSIGNED_INT, 0);
     }
 
@@ -1621,38 +1685,21 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
     GLuint spot_prog = internal->shader_pool[internal->deferred.spot_volume_shader.id].program;
     glUseProgram(spot_prog);
 
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, spot_prog, "gPosition"), 0);
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, spot_prog, "gNormal"), 1);
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, spot_prog, "gAlbedoSpec"), 2);
-
-    // Bind the spotlight shadow map array to texture unit 5
-    glActiveTexture(GL_TEXTURE5); 
-    glBindTexture(GL_TEXTURE_2D_ARRAY, internal->shadow.spotDepthMapTextureArray); 
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, spot_prog, "spotShadowMap"), 5);
-    
-    gl_proj = OpenGL_ProjectionToGL(internal->state.projection_matrix);
-    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_View"), 1, GL_FALSE, (float*)&internal->state.view_matrix);
-    glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_Projection"), 1, GL_FALSE, (float*)&gl_proj);
-    glUniform3fv(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_ViewPos"), 1, (float*)&internal->state.camera_pos);
-    glUniform2f(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_ScreenSize"), (float)internal->state.render_width, (float)internal->state.render_height);
-
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_SHADOW_SPOT);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, internal->shadow.spotDepthMapTextureArray);
 
     int shadow_spot_index = 0;
     for (uint32_t i = 0; i < internal->state.spot_light_count && ibl_debug_mode == 0; i++)
     {
         SpotLightData* sl = &internal->state.spot_lights[i];
 
+        int32_t shadow_idx = -1;
+        Matrix4 gl_spot_matrix = Matrix4Identity();
         if (internal->state.settings.enable_shadows && sl->casts_shadows && shadow_spot_index < MAX_SHADOW_CASTING_SPOTLIGHTS)
         {
-            // Upload the specific light-space matrix for this spotlight
-            Matrix4 gl_spot_matrix = OpenGL_ProjectionToGL(internal->state.spot_light_matrices[shadow_spot_index]);
-            glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_LightSpaceMatrix"), 1, GL_FALSE, (float*)&gl_spot_matrix);
-            glUniform1i(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_ShadowIndex"), shadow_spot_index);
+            gl_spot_matrix = OpenGL_ProjectionToGL(internal->state.spot_light_matrices[shadow_spot_index]);
+            shadow_idx = shadow_spot_index;
             shadow_spot_index++;
-        }
-        else
-        {
-            glUniform1i(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_ShadowIndex"), -1);
         }
 
         float radius = OpenGL_LocalLightRadius(sl->color, sl->intensity, sl->constant, sl->linear, sl->quadratic);
@@ -1665,18 +1712,22 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
         Matrix4 model = Matrix4Translate(sl->position);
         model = Matrix4Multiply(model, Matrix4Scale((Vector3){volume_radius, volume_radius, volume_radius}));
 
-        glUniformMatrix4fv(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_Model"), 1, GL_FALSE, (float*)&model);
+        GLSL_DrawBlock draw_block = {
+            .model = model,
+            .light_space_matrix = Matrix4Identity(),
+            .flags = { 0.0f, 0.0f, 0.0f, 0.0f }
+        };
+        OpenGL_UploadUBO(internal, OPENGL_UBO_DRAW, &draw_block, sizeof(draw_block));
 
-        glUniform3fv(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_LightPos"), 1, (float*)&sl->position);
-        glUniform3fv(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_LightDir"), 1, (float*)&sl->direction);
-        glUniform3fv(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_LightColor"), 1, (float*)&sl->color);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_Intensity"), sl->intensity);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_Constant"), sl->constant);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_Linear"), sl->linear);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_Quadratic"), sl->quadratic);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_Radius"), radius);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_CutOff"), sl->inner_cut_off);
-        glUniform1f(OpenGL_GetCachedUniformLocation(internal, spot_prog, "u_OuterCutOff"), sl->outer_cut_off);
+        GLSL_SpotLight sp_block = {
+            .pos_intensity     = { sl->position.x, sl->position.y, sl->position.z, sl->intensity },
+            .dir_cutoff        = { sl->direction.x, sl->direction.y, sl->direction.z, sl->inner_cut_off },
+            .color_outer       = { sl->color.r, sl->color.g, sl->color.b, sl->outer_cut_off },
+            .attenuation_rad   = { sl->constant, sl->linear, sl->quadratic, radius },
+            .light_space_matrix = gl_spot_matrix,
+            .shadow            = { shadow_idx, 0, 0, 0 }
+        };
+        OpenGL_UploadUBO(internal, OPENGL_UBO_PASS, &sp_block, sizeof(sp_block));
 
         OpenGL_TrackedDrawElements(internal, GL_TRIANGLES, internal->deferred.sphere_index_count, GL_UNSIGNED_INT, 0);
     }
@@ -1692,10 +1743,8 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
 
     GLuint post_prog = internal->shader_pool[internal->deferred.post_shader.id].program;
     glUseProgram(post_prog);
-    glActiveTexture(GL_TEXTURE0);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_ALBEDO);
     glBindTexture(GL_TEXTURE_2D, internal->deferred.lighting_texture);
-    glUniform1i(OpenGL_GetCachedUniformLocation(internal, post_prog, "hdrLightingMap"), 0);
-    OpenGL_UploadCommonUniforms(internal, post_prog, &internal->state);
 
     glBindVertexArray(internal->quad_vao);
     OpenGL_TrackedDrawArrays(internal, GL_TRIANGLES, 0, 6);

@@ -7,22 +7,25 @@ in vec4 ClipSpacePos;
 uniform sampler2D gPosition;
 uniform sampler2D gNormal;
 uniform sampler2D gAlbedoSpec;
-
-uniform vec3 u_ViewPos;
-
-// --- Single Point Light Uniforms ---
-uniform vec2 u_ScreenSize;
-uniform vec3 u_LightPos;
-uniform vec3 u_LightColor;
-uniform float u_Intensity;
-uniform float u_Constant;
-uniform float u_Linear;
-uniform float u_Quadratic;
-uniform float u_Radius;
-
 uniform samplerCubeShadow pointShadowMap;
-uniform int u_ShadowIndex;
-uniform float u_FarPlane;
+
+layout (std140) uniform FrameBlock
+{
+    mat4 u_View;
+    mat4 u_Projection;
+    vec4 u_ViewPosGamma; // xyz = viewPos
+    vec4 u_ScreenTone;   // xy = screenSize
+    vec4 u_Ambient;
+    ivec4 u_DebugParams;
+};
+
+layout (std140) uniform PassBlock
+{
+    vec4 u_PosIntensity; // xyz = pos, w = intensity
+    vec4 u_ColorRadius;  // xyz = color, w = radius
+    vec4 u_Attenuation;  // x = constant, y = linear, z = quadratic, w = farPlane
+    ivec4 u_Shadow;      // x = shadowIndex (-1 if none)
+};
 
 
 
@@ -49,24 +52,25 @@ vec3 sampleOffsetDirections[20] = vec3[] (
 // Calculates the shadow for a point light
 float CalculatePointShadow(vec3 fragPos)
 {
-    if (u_ShadowIndex < 0)
+    if (u_Shadow.x < 0)
         return 0.0;
 
-    vec3 fragToLight = fragPos - u_LightPos;
+    float farPlane = u_Attenuation.w;
+    vec3 fragToLight = fragPos - u_PosIntensity.xyz;
     float currentDepth = length(fragToLight);
     
     float shadow = 0.0;
     float bias = 0.07;
     int samples = 20;
-    float viewDistance = length(u_ViewPos - fragPos);
-    float diskRadius = (1.0 + (viewDistance / u_FarPlane)) / 25.0;
+    float viewDistance = length(u_ViewPosGamma.xyz - fragPos);
+    float diskRadius = (1.0 + (viewDistance / farPlane)) / 25.0;
 
     // Add a tiny bit of noise to the radius to shatter the bands
     float noise = InterleavedGradientNoise(gl_FragCoord.xy);
     diskRadius *= (0.8 + 0.4 * noise);
 
     // The depth value we want the hardware to compare against (0.0 to 1.0)
-    float compareDepth = (currentDepth - bias) / u_FarPlane;
+    float compareDepth = (currentDepth - bias) / farPlane;
     if (compareDepth > 1.0 || compareDepth < 0.0)
         return 0.0;
     
@@ -155,7 +159,7 @@ vec3 FresnelSchlick(float cosTheta, vec3 F0)
 void main()
 {
     // Convert the 3D Sphere position into a 2D Screen UV coordinate (Perspective Divide)
-    vec2 TexCoords = gl_FragCoord.xy / u_ScreenSize;
+    vec2 TexCoords = gl_FragCoord.xy / u_ScreenTone.xy;
 
     // Read G-Buffer
     vec3 fragPos = texture(gPosition, TexCoords).xyz;
@@ -170,20 +174,21 @@ void main()
 
     // Distance Cull - Because depth testing is disabled the sphere draws over everything.
     // If the geometry on screen is physically outside the light's radius, ignore it
-    float distance = length(u_LightPos - fragPos);
-    if (distance > u_Radius)
+    float radius = u_ColorRadius.w;
+    float distance = length(u_PosIntensity.xyz - fragPos);
+    if (distance > radius)
         discard;
 
-    float radiusFade = 1.0 - smoothstep(u_Radius * 0.8, u_Radius, distance);
+    float radiusFade = 1.0 - smoothstep(radius * 0.8, radius, distance);
 
     // Calculate Lighting
-    vec3 viewDir = normalize(u_ViewPos - fragPos);
-    vec3 lightDir = normalize(u_LightPos - fragPos);
+    vec3 viewDir = normalize(u_ViewPosGamma.xyz - fragPos);
+    vec3 lightDir = normalize(u_PosIntensity.xyz - fragPos);
     vec3 halfVector = normalize(lightDir + viewDir);
 
     // Calculate attenuation
-    float attenuation = 1.0 / (u_Constant + u_Linear * distance + u_Quadratic * (distance * distance));    
-    vec3 radiance = u_LightColor * u_Intensity * attenuation * radiusFade;
+    float attenuation = 1.0 / (u_Attenuation.x + u_Attenuation.y * distance + u_Attenuation.z * (distance * distance));    
+    vec3 radiance = u_ColorRadius.rgb * u_PosIntensity.w * attenuation * radiusFade;
 
     // F0 represents the base reflectivity of the surface
     // Non-metals use 0.04. Metals use their albedo color

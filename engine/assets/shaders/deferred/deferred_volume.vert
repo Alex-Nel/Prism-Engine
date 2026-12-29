@@ -2,9 +2,22 @@
 
 layout (location = 0) in vec3 aPos;
 
-uniform mat4 u_Model;
-uniform mat4 u_View;
-uniform mat4 u_Projection;
+layout (std140) uniform FrameBlock
+{
+    mat4 u_View;
+    mat4 u_Projection;
+    vec4 u_ViewPosGamma;
+    vec4 u_ScreenTone;
+    vec4 u_Ambient;
+    ivec4 u_DebugParams;
+};
+
+layout (std140) uniform DrawBlock
+{
+    mat4 u_Model;
+    mat4 u_LightSpaceMatrix;
+    vec4 u_DrawFlags;
+};
 
 out vec4 ClipSpacePos;
 
