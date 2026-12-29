@@ -113,7 +113,7 @@ AABB SkinnedMesh_ComputePoseAABB(const SkinnedMesh* mesh, const Matrix4* bone_ma
 
         for (int b = 0; b < MAX_BONE_INFLUENCE; b++)
         {
-            if (v->bone_ids[b] == -1)
+            if (v->bone_ids[b] < 0 || v->bone_ids[b] >= MAX_BONES)
                 continue;
 
             float w = v->bone_weights[b];
@@ -146,17 +146,23 @@ AABB SkinnedMesh_ComputePoseAABB(const SkinnedMesh* mesh, const Matrix4* bone_ma
 // Calculates Tangest Vectors for a mesh based on its UV coordinates
 void Mesh_CalculateVertexTangents(Vertex3D* vertices, uint32_t vertex_count, const uint32_t* indices, uint32_t index_count)
 {
+    if (!vertices || !indices || vertex_count == 0)
+        return;
+
     // Initialize all tangents to zero
     for (uint32_t i = 0; i < vertex_count; i++)
         vertices[i].tangent = (Vector3){0.0f, 0.0f, 0.0f};
 
     
     // Loop through every triangle
-    for (uint32_t i = 0; i < index_count; i += 3)
+    for (uint32_t i = 0; i + 2 < index_count; i += 3)
     {
         uint32_t i0 = indices[i];
         uint32_t i1 = indices[i+1];
         uint32_t i2 = indices[i+2];
+
+        if (i0 >= vertex_count || i1 >= vertex_count || i2 >= vertex_count)
+            continue;
 
         Vertex3D* v0 = &vertices[i0];
         Vertex3D* v1 = &vertices[i1];
@@ -171,7 +177,10 @@ void Mesh_CalculateVertexTangents(Vertex3D* vertices, uint32_t vertex_count, con
         Vector2 deltaUV2 = {v2->uv.x - v0->uv.x, v2->uv.y - v0->uv.y};
 
         // The Tangent Math
-        float f = 1.0f / (deltaUV1.x * deltaUV2.y - deltaUV2.x * deltaUV1.y + 0.0001f);
+        float denom = deltaUV1.x * deltaUV2.y - deltaUV2.x * deltaUV1.y;
+        if (fabsf(denom) < 1e-6f)
+            continue;
+        float f = 1.0f / denom;
 
         Vector3 tangent;
         tangent.x = f * (deltaUV2.y * edge1.x - deltaUV1.y * edge2.x);
@@ -213,17 +222,23 @@ void Mesh_CalculateVertexTangents(Vertex3D* vertices, uint32_t vertex_count, con
 // Calculates Tangest Vectors for a mesh based on its UV coordinates (Vertex3DSkinned)
 void Mesh_CalculateVertexSkinnedTangents(Vertex3DSkinned* vertices, uint32_t vertex_count, const uint32_t* indices, uint32_t index_count)
 {
+    if (!vertices || !indices || vertex_count == 0)
+        return;
+
     // Initialize all tangents to zero
     for (uint32_t i = 0; i < vertex_count; i++)
         vertices[i].tangent = (Vector3){0.0f, 0.0f, 0.0f};
 
     
     // Loop through every triangle
-    for (uint32_t i = 0; i < index_count; i += 3)
+    for (uint32_t i = 0; i + 2 < index_count; i += 3)
     {
         uint32_t i0 = indices[i];
         uint32_t i1 = indices[i+1];
         uint32_t i2 = indices[i+2];
+
+        if (i0 >= vertex_count || i1 >= vertex_count || i2 >= vertex_count)
+            continue;
 
         Vertex3DSkinned* v0 = &vertices[i0];
         Vertex3DSkinned* v1 = &vertices[i1];
@@ -238,7 +253,10 @@ void Mesh_CalculateVertexSkinnedTangents(Vertex3DSkinned* vertices, uint32_t ver
         Vector2 deltaUV2 = {v2->uv.x - v0->uv.x, v2->uv.y - v0->uv.y};
 
         // The Tangent Math
-        float f = 1.0f / (deltaUV1.x * deltaUV2.y - deltaUV2.x * deltaUV1.y + 0.0001f);
+        float denom = deltaUV1.x * deltaUV2.y - deltaUV2.x * deltaUV1.y;
+        if (fabsf(denom) < 1e-6f)
+            continue;
+        float f = 1.0f / denom;
 
         Vector3 tangent;
         tangent.x = f * (deltaUV2.y * edge1.x - deltaUV1.y * edge2.x);
@@ -253,7 +271,25 @@ void Mesh_CalculateVertexSkinnedTangents(Vertex3DSkinned* vertices, uint32_t ver
 
     // Normalize all tangents at the end
     for (uint32_t i = 0; i < vertex_count; i++)
-        vertices[i].tangent = Vector3Normalize(vertices[i].tangent);
+    {
+        float len = sqrtf(vertices[i].tangent.x * vertices[i].tangent.x +
+                          vertices[i].tangent.y * vertices[i].tangent.y +
+                          vertices[i].tangent.z * vertices[i].tangent.z);
+
+        if (len > 0.0001f)
+        {
+            vertices[i].tangent.x /= len;
+            vertices[i].tangent.y /= len;
+            vertices[i].tangent.z /= len;
+        }
+        else
+        {
+            Vector3 n = vertices[i].normal;
+            Vector3 c = (fabsf(n.z) < 0.99f) ? (Vector3){ -n.y, n.x, 0.0f } : (Vector3){ 0.0f, -n.z, n.y };
+            float l = sqrtf(c.x*c.x + c.y*c.y + c.z*c.z);
+            vertices[i].tangent = (l > 0.0001f) ? (Vector3){ c.x/l, c.y/l, c.z/l } : (Vector3){ 1.0f, 0.0f, 0.0f };
+        }
+    }
 }
 
 
@@ -263,16 +299,22 @@ void Mesh_CalculateVertexSkinnedTangents(Vertex3DSkinned* vertices, uint32_t ver
 // Recalculates the normals for a static mesh
 void Mesh_CalculateNormals(Vertex3D* vertices, uint32_t vertex_count, const uint32_t* indices, uint32_t index_count)
 {
+    if (!vertices || !indices || vertex_count == 0)
+        return;
+
     // Initialize all normals to zero
     for (uint32_t i = 0; i < vertex_count; i++)
         vertices[i].normal = (Vector3){0.0f, 0.0f, 0.0f};
 
     // Accumulate face normals
-    for (uint32_t i = 0; i < index_count; i += 3)
+    for (uint32_t i = 0; i + 2 < index_count; i += 3)
     {
         uint32_t i0 = indices[i];
         uint32_t i1 = indices[i+1];
         uint32_t i2 = indices[i+2];
+
+        if (i0 >= vertex_count || i1 >= vertex_count || i2 >= vertex_count)
+            continue;
 
         Vertex3D* v0 = &vertices[i0];
         Vertex3D* v1 = &vertices[i1];

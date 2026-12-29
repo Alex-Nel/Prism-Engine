@@ -18,8 +18,15 @@ typedef enum LogLevel
 #define Log_Debug(...) Log_Message(LOG_LEVEL_DEBUG, __FILE__, __LINE__, __VA_ARGS__)
 
 
+
+/// Formats and prints a log message to stdout with a trailing newline.
+/// @note Unrecognized `level` values print `"UNKNOWN"`.
 void Log_Message(LogLevel level, const char* file, int line, const char* format, ...);
+
+/// Formats and prints a `va_list` log message to stdout with a trailing newline.
+/// @note Unrecognized `level` values print `"UNKNOWN"`.
 void Log_MessageV(LogLevel level, const char* file, int line, const char* format, va_list args);
 
 
-#endif
+
+#endif // CORE_LOG_H

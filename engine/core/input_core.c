@@ -38,22 +38,29 @@ void Input_Init()
 // Processes input from a platform event
 void Input_ProcessEvent(const Event* event)
 {
+    if (!event)
+        return;
+
     switch (event->type)
     {
         case EVENT_KEY_PRESSED:
-            current_keys[event->key.key] = true;
+            if (event->key.key >= 0 && event->key.key < KEYCODE_MAX)
+                current_keys[event->key.key] = true;
             break;
             
         case EVENT_KEY_RELEASED:
-            current_keys[event->key.key] = false;
+            if (event->key.key >= 0 && event->key.key < KEYCODE_MAX)
+                current_keys[event->key.key] = false;
             break;
             
         case EVENT_MOUSE_BUTTON_PRESSED:
-            current_mouse_buttons[event->mouse_button.button] = true;
+            if (event->mouse_button.button >= 0 && event->mouse_button.button < MOUSE_BUTTON_MAX)
+                current_mouse_buttons[event->mouse_button.button] = true;
             break;
             
         case EVENT_MOUSE_BUTTON_RELEASED:
-            current_mouse_buttons[event->mouse_button.button] = false;
+            if (event->mouse_button.button >= 0 && event->mouse_button.button < MOUSE_BUTTON_MAX)
+                current_mouse_buttons[event->mouse_button.button] = false;
             break;
             
         case EVENT_MOUSE_MOVED:
@@ -114,16 +121,19 @@ void Input_ConsumeMouseButton(MouseButton button)
 
 // Returns true if a key is held down at all
 bool Input_IsKeyDown(KeyCode key) {
+    if (key < 0 || key >= KEYCODE_MAX) return false;
     return current_keys[key];
 }
 
 // Returns true if a key is pressed for a single frame (not held down)
 bool Input_IsKeyPressed(KeyCode key) {
+    if (key < 0 || key >= KEYCODE_MAX) return false;
     return current_keys[key] && !previous_keys[key];
 }
 
 // Returns true if a key is released at all
 bool Input_IsKeyReleased(KeyCode key) {
+    if (key < 0 || key >= KEYCODE_MAX) return false;
     return !current_keys[key] && previous_keys[key];
 }
 
@@ -134,18 +144,21 @@ bool Input_IsKeyReleased(KeyCode key) {
 // Returns whether a mouse button is held down at all
 bool Input_IsMouseButtonDown(MouseButton button)
 {
+    if (button < 0 || button >= MOUSE_BUTTON_MAX) return false;
     return !consumed_mouse_buttons[button] && current_mouse_buttons[button];
 }
 
 // Returns wheter a mouse buttons is pressed for a single frame (not held down)
 bool Input_IsMouseButtonPressed(MouseButton button)
 {
+    if (button < 0 || button >= MOUSE_BUTTON_MAX) return false;
     return !consumed_mouse_buttons[button] && current_mouse_buttons[button] && !previous_mouse_buttons[button];
 }
 
 // Returns if a mouse button is released at all
 bool Input_IsMouseButtonReleased(MouseButton button)
 {
+    if (button < 0 || button >= MOUSE_BUTTON_MAX) return false;
     return !consumed_mouse_buttons[button] && !current_mouse_buttons[button] && previous_mouse_buttons[button];
 }
 

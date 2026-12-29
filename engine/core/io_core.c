@@ -20,7 +20,7 @@ char* IO_ReadTextFile(const char* filepath)
     FILE* file = fopen(filepath, "rb");
     if (!file)
     {
-        Log_Error("ERROR: Failed to open file: %s\n", filepath);
+        Log_Error("ERROR: Failed to open file: %s", filepath);
         return NULL;
     }
 
@@ -68,7 +68,7 @@ unsigned char* IO_ReadBinaryFile(const char* filepath, int* out_size)
     FILE* file = fopen(filepath, "rb");
     if (!file)
     {
-        Log_Error("ERROR: Failed to open file: %s\n", filepath);
+        Log_Error("ERROR: Failed to open file: %s", filepath);
         return NULL;
     }
 
@@ -148,7 +148,8 @@ const char* IO_GetFileExtension(const char* filepath)
     if (!filepath)
         return "";
     
-    const char* dot = strrchr(filepath, '.');
+    const char* base = IO_GetBaseFilename(filepath);
+    const char* dot = strrchr(base, '.');
     return dot ? dot : "";
 }
 
@@ -301,7 +302,7 @@ void IO_NormalizePath(const char* input, char* output, size_t out_size)
     size_t cur_len = strlen(output);
     for (int i = 0; i < seg_count; i++)
     {
-        if (i > 0 || (prefix_len > 0 && output[cur_len - 1] != '/'))
+        if (i > 0 || (prefix_len > 0 && output[cur_len - 1] != '/' && output[cur_len - 1] != ':'))
         {
             if (cur_len + 1 < out_size)
             {

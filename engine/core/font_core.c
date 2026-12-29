@@ -296,7 +296,7 @@ bool Font_BakeSDFFromFile(Font* font, const char* filepath, float pixel_height, 
 
 bool Font_GetGlyphQuad(const Font* font, int codepoint, float* xpos, float* ypos, float scale, float* x0, float* y0, float* x1, float* y1, float* u0, float* v0, float* u1, float* v1)
 {
-	if (!font || !xpos || !ypos || codepoint < 32 || codepoint > 126)
+	if (!font || !xpos || !ypos || !x0 || !y0 || !x1 || !y1 || !u0 || !v0 || !u1 || !v1 || codepoint < 32 || codepoint > 126)
 		return false;
 
 	if (scale <= 0.0f)

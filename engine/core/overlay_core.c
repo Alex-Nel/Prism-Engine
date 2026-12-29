@@ -161,6 +161,15 @@ bool OverlayDrawList_Copy(OverlayDrawList* destination, const OverlayDrawList* s
     if (!destination || !source)
         return false;
 
+    if (destination == source)
+        return true;
+    
+    if (source->vertex_count > 65535 ||
+        (source->vertex_count > 0 && !source->vertices) ||
+        (source->index_count > 0 && !source->indices) ||
+        (source->command_count > 0 && !source->commands))
+        return false;
+
     OverlayDrawList_Reset(destination);
     if (!OverlayDrawList_ReserveVertices(destination, source->vertex_count) ||
         !OverlayDrawList_ReserveIndices(destination, source->index_count) ||

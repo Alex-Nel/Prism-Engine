@@ -357,7 +357,7 @@ void Platform_SetGLAttribute(GraphicsGLAttribute attr, int value)
         case GRAPHICS_GL_ATTR_CONTEXT_PROFILE_MASK:
             if (value == GRAPHICS_GL_PROFILE_CORE)
                 hints->profile = RGFW_glCore;
-            else if (value == GRAPHICS_GL_PROFILE_COMPATABILITY)
+            else if (value == GRAPHICS_GL_PROFILE_COMPATIBILITY)
                 hints->profile = RGFW_glCompatibility;
             else if (value == GRAPHICS_GL_PROFILE_ES)
                 hints->profile = RGFW_glES;

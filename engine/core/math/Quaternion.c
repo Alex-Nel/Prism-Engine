@@ -28,10 +28,15 @@ Quaternion QuaternionNormalize(Quaternion q)
 // Get the quaternion representation of a specific set of axis angles
 Quaternion QuaternionFromAxisAngle(float ax, float ay, float az, float angle)
 {
-    float half = angle * 0.5f;
-    float s = sinf(half);
+    float len = sqrtf(ax * ax + ay * ay + az * az);
+    if (len == 0.0f)
+        return QuaternionIdentity();
 
-    Quaternion q = {ax *s, ay * s, az *s, cosf(half)};
+    float inv = 1.0f / len;
+    float half = angle * 0.5f;
+    float s = sinf(half) * inv;
+
+    Quaternion q = {ax * s, ay * s, az * s, cosf(half)};
 
     return QuaternionNormalize(q);
 }

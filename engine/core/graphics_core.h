@@ -6,7 +6,7 @@
 
 
 #define GRAPHICS_GL_PROFILE_CORE           1
-#define GRAPHICS_GL_PROFILE_COMPATABILITY  2
+#define GRAPHICS_GL_PROFILE_COMPATIBILITY  2
 #define GRAPHICS_GL_PROFILE_ES             3
 
 
@@ -24,7 +24,7 @@ typedef enum GraphicsAPI
 
 
 
-// API-neutral OpenGL framebuffer/context hints applied before window creation.
+/// API-neutral OpenGL framebuffer/context hints applied before window creation.
 typedef enum GraphicsGLAttribute
 {
     GRAPHICS_GL_ATTR_CONTEXT_MAJOR_VERSION,

@@ -179,7 +179,7 @@ void Platform_SetGLAttribute(GraphicsGLAttribute attr, int value)
                 value = SDL_GL_CONTEXT_PROFILE_CORE;
                 SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG); // Required on macOS to get OpenGL 3.2+ core contexts instead of legacy 2.1
             }
-            else if (value == GRAPHICS_GL_PROFILE_COMPATABILITY)
+            else if (value == GRAPHICS_GL_PROFILE_COMPATIBILITY)
                 value = SDL_GL_CONTEXT_PROFILE_COMPATIBILITY;
             else if (value == GRAPHICS_GL_PROFILE_ES)
                 value = SDL_GL_CONTEXT_PROFILE_ES;

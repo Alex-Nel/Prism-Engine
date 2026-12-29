@@ -61,14 +61,21 @@ ImageData Image_LoadFromMemory(const unsigned char* buffer, int length, bool inv
 // Rotates an image's raw pixel array 90 degrees clockwise
 void Image_Rotate90CW(ImageData* img)
 {
-    if (!img || !img->pixels) return;
+    if (!img || !img->pixels)
+        return;
 
     int w = img->width;
     int h = img->height;
     int c = img->channels;
 
+    if (w <= 0 || h <= 0 || c <= 0)
+        return;
+
     // Allocate a new buffer for the rotated pixels
-    unsigned char* rotated_pixels = (unsigned char*)malloc(w * h * c);
+    unsigned char* rotated_pixels = (unsigned char*)malloc((size_t)w * (size_t)h * (size_t)c);
+    
+    if (!rotated_pixels)
+        return;
 
     for (int y = 0; y < h; y++)
     {
