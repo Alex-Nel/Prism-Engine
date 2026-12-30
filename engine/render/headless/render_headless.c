@@ -19,6 +19,9 @@ typedef struct Headless_Backend
 
 static void Headless_Shutdown(Renderer* r)
 {
+    if (!r)
+        return;
+
     free(r->backend_internal_data);
     free(r); 
 }
@@ -81,6 +84,9 @@ static void Headless_SetVSync(Renderer* r, bool enabled) {}
 
 static MeshHandle Headless_CreateMesh(Renderer* r, const RenderMeshDesc* desc)
 {
+    if (!r || !r->backend_internal_data)
+        return (MeshHandle){0};
+
     Headless_Backend* internal = (Headless_Backend*)r->backend_internal_data;
     return (MeshHandle){ ++internal->resource_counter };
 }
@@ -93,6 +99,9 @@ static void Headless_DestroyMesh(Renderer* r, MeshHandle mesh) {}
 
 static TextureHandle Headless_CreateTexture(Renderer* r, const RenderTextureDesc* desc)
 {
+    if (!r || !r->backend_internal_data)
+        return (TextureHandle){0};
+
     Headless_Backend* internal = (Headless_Backend*)r->backend_internal_data;
     return (TextureHandle){ ++internal->resource_counter };
 }
@@ -103,6 +112,9 @@ static void Headless_DestroyTexture(Renderer* r, TextureHandle texture) {}
 
 static ShaderHandle Headless_CreateShader(Renderer* r, const RenderShaderDesc* desc)
 {
+    if (!r || !r->backend_internal_data)
+        return (ShaderHandle){0};
+
     Headless_Backend* internal = (Headless_Backend*)r->backend_internal_data;
     return (ShaderHandle){ ++internal->resource_counter };
 }
@@ -113,7 +125,9 @@ static void Headless_DestroyShader(Renderer* r, ShaderHandle shader) {}
 
 static MaterialHandle Headless_CreateMaterial(Renderer* r, const RenderMaterialDesc* desc)
 {
-    (void)desc;
+    if (!r || !r->backend_internal_data)
+        return (MaterialHandle){0};
+
     Headless_Backend* internal = (Headless_Backend*)r->backend_internal_data;
     return (MaterialHandle){ ++internal->resource_counter };
 }
@@ -126,6 +140,9 @@ static void Headless_DestroyMaterial(Renderer* r, MaterialHandle handle) {}
 
 static EnvironmentMapHandle Headless_CreateEnvironmentMap(Renderer* r, const RenderEnvironmentMapDesc* desc)
 {
+    if (!r || !r->backend_internal_data)
+        return (EnvironmentMapHandle){0};
+    
     Headless_Backend* internal = (Headless_Backend*)r->backend_internal_data;
     return (EnvironmentMapHandle){ ++internal->resource_counter };
 }

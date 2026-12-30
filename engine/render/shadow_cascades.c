@@ -106,6 +106,8 @@ void Render_ComputeDirectionalCascades(const DirectionalLightData* light, const 
         aspect = 1.0f;
     
     float cam_near = camera->near_z;
+    if (cam_near <= 0.0001f)
+        cam_near = 0.0001f;
     float shadow_far = light->shadow_max_distance;
     
     if (shadow_far <= cam_near)

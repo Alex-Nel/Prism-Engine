@@ -29,12 +29,12 @@ typedef struct RenderFrameResult RenderFrameResult;
 
 
 
-// Function pointer for loading graphics API procedures
+/// Function pointer for loading graphics API procedures by symbol name.
 typedef void* (*Render_LoadProcFn)(const char* name);
 
 
 
-// Severity passed to optional renderer logging callbacks
+/// Severity passed to optional renderer logging callbacks.
 typedef enum RenderLogLevel
 {
     RENDER_LOG_INFO,
@@ -44,12 +44,12 @@ typedef enum RenderLogLevel
 
 
 
-// Optional logging callback; message is already formatted and null-terminated
+/// Optional logging callback; `message` is already formatted and null-terminated.
 typedef void (*Render_LogFn)(void* user_data, RenderLogLevel level, const char* message);
 
 
 
-// Host/platform-provided OpenGL surface and context hooks (used when native_window is non-NULL)
+/// Host/platform-provided OpenGL surface and context hooks (used when `native_window` is non-NULL).
 typedef struct RenderGLSurfaceOps
 {
     void* (*create_context)(void* native_window);
@@ -63,29 +63,28 @@ typedef struct RenderGLSurfaceOps
 
 
 
-// Initialization descriptor passed to Render_Init
+/// Initialization descriptor passed to `Render_Init`.
 typedef struct RenderInitDesc
 {
     GraphicsAPI api;
     uint32_t width;
     uint32_t height;
 
-    // Optional logging callback (no-op when NULL)
-    Render_LogFn log_fn;
+    Render_LogFn log_fn;       ///< Optional logging callback (no-op when NULL).
     void* log_user_data;
 
-    // Backend-specific handles (OpenGL: native_window + gl_surface, or NULL + gl_load_proc for a host-owned context)
-    void* native_window;
+    void* native_window;       ///< OpenGL: window handle with `gl_surface`, or NULL with `gl_load_proc` for a host-owned context.
     const RenderGLSurfaceOps* gl_surface;
     Render_LoadProcFn gl_load_proc;
 } RenderInitDesc;
 
 
 
-// Initializes a renderer from the given descriptor
+/// Initializes a renderer backend from `desc`.
+/// @return Owned renderer instance (release with `Render_Shutdown`), or NULL if `desc` is NULL, the API is unimplemented, or init fails.
 Renderer* Render_Init(const RenderInitDesc* desc);
 
-// Formats and forwards a log message to an optional renderer log callback
+/// Formats a message (up to 2047 chars) and forwards it to `fn` (no-op if `fn` or `format` is NULL).
 void Render_LogMessage(Render_LogFn fn, void* user_data, RenderLogLevel level, const char* format, ...);
 
 
@@ -184,19 +183,22 @@ typedef struct Renderer
 
 
 
-// Shuts down the renderer
+/// Shuts down and frees the renderer backend (no-op if NULL).
 static inline void Render_Shutdown(Renderer* r)
 {
     if (r && r->Shutdown)
         r->Shutdown(r);
 }
 
+/// Enables or disables VSync on the renderer's owned surface (no-op for hosted contexts).
 static inline void Render_SetVSync(Renderer* r, bool enabled)
 {
     if (r && r->SetVSync)
         r->SetVSync(r, enabled);
 }
 
+/// Makes the renderer's context current on the calling thread.
+/// @return false if `r` is NULL or backend call fails; true if `MakeCurrent` is unimplemented.
 static inline bool Render_MakeCurrent(Renderer* r)
 {
     if (!r)
@@ -206,6 +208,7 @@ static inline bool Render_MakeCurrent(Renderer* r)
     return true;
 }
 
+/// Releases the renderer's current context from the calling thread (no-op if unimplemented).
 static inline void Render_ReleaseCurrent(Renderer* r)
 {
     if (r && r->ReleaseCurrent)
@@ -216,7 +219,7 @@ static inline void Render_ReleaseCurrent(Renderer* r)
 
 
 
-// Returns the pixel format enum based on the number of channels
+/// Maps channel count 1/2/3 to R8/RG8/RGB8; all other values map to RGBA8.
 static inline RenderPixelFormat Render_PixelFormatFromChannels(uint32_t channels)
 {
     if (channels == 1)
@@ -232,7 +235,7 @@ static inline RenderPixelFormat Render_PixelFormatFromChannels(uint32_t channels
 
 
 
-// Uploads vertex and index data to the GPU and returns a handle
+/// Creates a GPU mesh from `desc`, returning `{0}` if `r`, `desc`, or callback is NULL or on failure.
 static inline MeshHandle Render_CreateMesh(Renderer* r, const RenderMeshDesc* desc)
 {
     if (r && r->CreateMesh && desc)
@@ -240,6 +243,8 @@ static inline MeshHandle Render_CreateMesh(Renderer* r, const RenderMeshDesc* de
     MeshHandle invalid = {0};
     return invalid;
 }
+
+/// Convenience wrapper creating a static mesh from `Vertex3D` buffers.
 static inline MeshHandle Render_CreateStaticMesh(Renderer* r, const Vertex3D* vertices, uint32_t vertex_count, const uint32_t* indices, uint32_t index_count)
 {
     RenderMeshDesc desc = {};
@@ -251,6 +256,8 @@ static inline MeshHandle Render_CreateStaticMesh(Renderer* r, const Vertex3D* ve
     desc.index_count = index_count;
     return Render_CreateMesh(r, &desc);
 }
+
+/// Convenience wrapper creating a static skinned mesh from `Vertex3DSkinned` buffers.
 static inline MeshHandle Render_CreateSkinnedMesh(Renderer* r, const Vertex3DSkinned* vertices, uint32_t vertex_count, const uint32_t* indices, uint32_t index_count)
 {
     RenderMeshDesc desc = {};
@@ -262,6 +269,8 @@ static inline MeshHandle Render_CreateSkinnedMesh(Renderer* r, const Vertex3DSki
     desc.index_count = index_count;
     return Render_CreateMesh(r, &desc);
 }
+
+/// Convenience wrapper reserving an empty dynamic `Vertex3D` mesh.
 static inline MeshHandle Render_CreateDynamicMesh(Renderer* r, uint32_t max_vertices, uint32_t max_indices)
 {
     RenderMeshDesc desc = {};
@@ -271,12 +280,15 @@ static inline MeshHandle Render_CreateDynamicMesh(Renderer* r, uint32_t max_vert
     desc.max_indices = max_indices;
     return Render_CreateMesh(r, &desc);
 }
+
+/// Uploads updated vertex/index buffers to an existing mesh (no-op if NULL or invalid handle).
 static inline void Render_UpdateMesh(Renderer* r, MeshHandle handle, const RenderMeshUpdate* update)
 {
     if (r && r->UpdateMesh && update)
         r->UpdateMesh(r, handle, update);
 }
-// Removes a mesh from the GPU
+
+/// Destroys a GPU mesh (no-op if NULL or invalid handle).
 static inline void Render_DestroyMesh(Renderer* r, MeshHandle mesh)
 {
     if (r && r->DestroyMesh)
@@ -287,7 +299,7 @@ static inline void Render_DestroyMesh(Renderer* r, MeshHandle mesh)
 
 
 
-// Uploads pixels to the renderer to make a texture. Returns a handle
+/// Creates a GPU texture from `desc`, returning `{0}` if `r`, `desc`, or callback is NULL or on failure.
 static inline TextureHandle Render_CreateTexture(Renderer* r, const RenderTextureDesc* desc)
 {
     if (r && r->CreateTexture && desc)
@@ -295,6 +307,8 @@ static inline TextureHandle Render_CreateTexture(Renderer* r, const RenderTextur
     TextureHandle invalid = {0};
     return invalid;
 }
+
+/// Convenience wrapper creating an 8-bit 2D texture from raw pixels.
 static inline TextureHandle Render_CreateTexture2D(Renderer* r, const void* pixels, uint32_t width, uint32_t height, uint32_t channels)
 {
     RenderTextureDesc desc = {};
@@ -305,6 +319,8 @@ static inline TextureHandle Render_CreateTexture2D(Renderer* r, const void* pixe
     desc.pixels = pixels;
     return Render_CreateTexture(r, &desc);
 }
+
+/// Convenience wrapper creating an 8-bit cubemap texture from 6 face buffers.
 static inline TextureHandle Render_CreateCubemap(Renderer* r, const uint8_t* right, const uint8_t* left, const uint8_t* top, const uint8_t* bottom, const uint8_t* front, const uint8_t* back, uint32_t width, uint32_t height, uint32_t channels)
 {
     RenderTextureDesc desc = {};
@@ -320,7 +336,8 @@ static inline TextureHandle Render_CreateCubemap(Renderer* r, const uint8_t* rig
     desc.cube_faces[5] = back;
     return Render_CreateTexture(r, &desc);
 }
-// Removes a texture from the GPU
+
+/// Destroys a GPU texture (no-op if NULL or invalid handle).
 static inline void Render_DestroyTexture(Renderer* r, TextureHandle texture)
 {
     if (r && r->DestroyTexture)
@@ -331,7 +348,7 @@ static inline void Render_DestroyTexture(Renderer* r, TextureHandle texture)
 
 
 
-// Uploads a shader program. Returns a handle
+/// Compiles and uploads a shader from `desc`, returning `{0}` if `r`, `desc`, or callback is NULL or on failure.
 static inline ShaderHandle Render_CreateShader(Renderer* r, const RenderShaderDesc* desc)
 {
     if (r && r->CreateShader && desc)
@@ -339,6 +356,8 @@ static inline ShaderHandle Render_CreateShader(Renderer* r, const RenderShaderDe
     ShaderHandle invalid = {0};
     return invalid;
 }
+
+/// Convenience wrapper creating a shader from null-terminated GLSL vertex and fragment source strings.
 static inline ShaderHandle Render_CreateShaderGLSL(Renderer* r, const char* vertex_source, const char* fragment_source)
 {
     RenderShaderDesc desc = {};
@@ -347,7 +366,8 @@ static inline ShaderHandle Render_CreateShaderGLSL(Renderer* r, const char* vert
     desc.fragment_code = fragment_source;
     return Render_CreateShader(r, &desc);
 }
-// Removes a shader from the GPU
+
+/// Destroys a GPU shader (no-op if NULL or invalid handle).
 static inline void Render_DestroyShader(Renderer* r, ShaderHandle shader)
 {
     if (r && r->DestroyShader)
@@ -358,7 +378,7 @@ static inline void Render_DestroyShader(Renderer* r, ShaderHandle shader)
 
 
 
-// Creates a GPU material from a CPU description
+/// Creates a GPU material from `desc`, returning `{0}` if `r`, `desc`, or callback is NULL or on failure.
 static inline MaterialHandle Render_CreateMaterial(Renderer* r, const RenderMaterialDesc* desc)
 {
     if (r && r->CreateMaterial && desc)
@@ -366,13 +386,15 @@ static inline MaterialHandle Render_CreateMaterial(Renderer* r, const RenderMate
     MaterialHandle invalid = {0};
     return invalid;
 }
-// Updates an existing GPU material
+
+/// Updates an existing GPU material from `desc` (no-op if NULL or invalid handle).
 static inline void Render_UpdateMaterial(Renderer* r, MaterialHandle handle, const RenderMaterialDesc* desc)
 {
     if (r && r->UpdateMaterial && desc)
         r->UpdateMaterial(r, handle, desc);
 }
-// Removes a GPU material
+
+/// Destroys a GPU material (no-op if NULL or invalid handle).
 static inline void Render_DestroyMaterial(Renderer* r, MaterialHandle handle)
 {
     if (r && r->DestroyMaterial)
@@ -383,7 +405,7 @@ static inline void Render_DestroyMaterial(Renderer* r, MaterialHandle handle)
 
 
 
-// Creates GPU IBL resources (or wraps a cubemap as a skybox-only environment). Returns a handle
+/// Creates GPU IBL resources from HDR pixels, or wraps an existing cubemap as a skybox-only environment.
 static inline EnvironmentMapHandle Render_CreateEnvironmentMap(Renderer* r, const RenderEnvironmentMapDesc* desc)
 {
     if (r && r->CreateEnvironmentMap && desc)
@@ -391,6 +413,8 @@ static inline EnvironmentMapHandle Render_CreateEnvironmentMap(Renderer* r, cons
     EnvironmentMapHandle invalid = {0};
     return invalid;
 }
+
+/// Destroys an environment map and any textures it owns (no-op if NULL or invalid handle).
 static inline void Render_DestroyEnvironmentMap(Renderer* r, EnvironmentMapHandle handle)
 {
     if (r && r->DestroyEnvironmentMap)
@@ -401,7 +425,7 @@ static inline void Render_DestroyEnvironmentMap(Renderer* r, EnvironmentMapHandl
 
 
 
-// Creates an offscreen color + depth target that views can render into. Returns a handle
+/// Creates an offscreen color + depth render target, returning `{0}` if unsupported or pool is full.
 static inline RenderTargetHandle Render_CreateRenderTarget(Renderer* r, uint32_t width, uint32_t height)
 {
     if (r && r->CreateRenderTarget)
@@ -409,19 +433,22 @@ static inline RenderTargetHandle Render_CreateRenderTarget(Renderer* r, uint32_t
     RenderTargetHandle invalid = {0};
     return invalid;
 }
-// Resizes a render target's attachments. The color texture keeps its native handle
+
+/// Resizes a render target's attachments while keeping its native color texture handle stable.
 static inline void Render_ResizeRenderTarget(Renderer* r, RenderTargetHandle target, uint32_t width, uint32_t height)
 {
     if (r && r->ResizeRenderTarget)
         r->ResizeRenderTarget(r, target, width, height);
 }
-// Removes a render target from the GPU
+
+/// Destroys an offscreen render target (no-op if NULL or invalid handle).
 static inline void Render_DestroyRenderTarget(Renderer* r, RenderTargetHandle target)
 {
     if (r && r->DestroyRenderTarget)
         r->DestroyRenderTarget(r, target);
 }
-// Returns the backend-native color texture of a render target (a GLuint for OpenGL), or 0
+
+/// Returns the backend-native color texture handle (`GLuint` on OpenGL), or 0 if invalid or unsupported.
 static inline uintptr_t Render_GetRenderTargetTexture(Renderer* r, RenderTargetHandle target)
 {
     if (r && r->GetRenderTargetTexture)
@@ -438,14 +465,14 @@ static inline uintptr_t Render_GetRenderTargetTexture(Renderer* r, RenderTargetH
 
 
 
-// Draws a complete view snapshot. Backends must implement DrawWorld.
+/// Draws a single view snapshot (caller pointers must remain valid for the duration of the call).
 static inline void Render_DrawWorld(Renderer* r, const RenderWorld* world)
 {
     if (r && r->DrawWorld && world)
         r->DrawWorld(r, world);
 }
 
-// Draws a complete frame (resize, all views, overlays, stats/probe results, and present)
+/// Draws a complete frame (resize, all views, UI overlays, optional stats/probe results, and present).
 static inline void Render_DrawFrame(Renderer* r, const RenderFrame* frame, RenderFrameResult* out_result)
 {
     if (r && r->DrawFrame && frame)
@@ -461,14 +488,14 @@ static inline void Render_DrawFrame(Renderer* r, const RenderFrame* frame, Rende
 
 
 
-// Sets all renderer settings according to the specified struct
+/// Applies `settings` to the renderer backend (no-op if NULL).
 static inline void Render_SetSettings(Renderer* r, const RendererSettings* settings)
 {
     if (r && r->SetSettings && settings)
         r->SetSettings(r, settings);
 }
 
-// Returns all the settings of the renderer
+/// Returns the current renderer settings (zeroed struct if `r` is NULL or unimplemented).
 static inline RendererSettings Render_GetSettings(Renderer* r)
 {
     if (r && r->GetSettings)
@@ -477,7 +504,7 @@ static inline RendererSettings Render_GetSettings(Renderer* r)
     return empty;
 }
 
-// Sets the gamma value of the renderer
+/// Sets display gamma, clamped to a minimum of `0.1f`.
 static inline void Render_SetGamma(Renderer* r, float gamma)
 {
     if (!r)
@@ -489,7 +516,7 @@ static inline void Render_SetGamma(Renderer* r, float gamma)
     Render_SetSettings(r, &s);
 }
 
-// Sets the resolution of the renderers shadow map
+/// Sets directional shadow map resolution, clamped to `[256, 8192]`.
 static inline void Render_SetShadowMapResolution(Renderer* r, uint32_t resolution)
 {
     if (!r)
@@ -503,7 +530,7 @@ static inline void Render_SetShadowMapResolution(Renderer* r, uint32_t resolutio
     Render_SetSettings(r, &s);
 }
 
-// Sets whether Screen Space Ambient Occlusion is enabled or not
+/// Enables or disables Screen Space Ambient Occlusion.
 static inline void Render_SetSSAOEnabled(Renderer* r, bool enabled)
 {
     if (!r)

@@ -12,7 +12,7 @@
 
 
 
-// Used for invalid handles
+/// Sentinel value for invalid GPU resource handles.
 #define RENDER_INVALID_HANDLE 0
 
 
@@ -25,7 +25,7 @@
 
 
 
-// Struct for directional light data
+/// Snapshot of a directional light submitted to the renderer.
 typedef struct DirectionalLightData
 {
     Vector3 direction;
@@ -33,10 +33,10 @@ typedef struct DirectionalLightData
     float intensity;
     float ambient_strength;
     float shadow_box_size;
-    uint8_t shadow_cascade_count;   // 1 = single shadow map; more = cascaded shadow maps; Clamped by settings
-    float shadow_max_distance;      // max shadow range from camera (CSM only)
-    float cascade_split_lambda;     // 0 = uniform splits, 1 = logarithmic, 0.5 = practical
-    float cascade_blend_fraction;   // 0..1 slice fraction cross-faded at each split (CSM only)
+    uint8_t shadow_cascade_count;   ///< 1 = single shadow map; > 1 = cascaded shadow maps (clamped by settings).
+    float shadow_max_distance;      ///< Maximum shadow range from the camera (CSM only).
+    float cascade_split_lambda;     ///< Split blend: 0 = uniform, 1 = logarithmic, 0.5 = practical.
+    float cascade_blend_fraction;   ///< Fraction (0..1) of the previous slice cross-faded at each split (CSM only).
     bool casts_shadows;
 } DirectionalLightData;
 
@@ -44,7 +44,7 @@ typedef struct DirectionalLightData
 
 
 
-// Struct for point light data
+/// Snapshot of a point light submitted to the renderer.
 typedef struct PointLightData
 {
     Vector3 position;
@@ -60,7 +60,7 @@ typedef struct PointLightData
 
 
 
-// Struct for spot light data
+/// Snapshot of a spot light submitted to the renderer.
 typedef struct SpotLightData
 {
     Vector3 position;
@@ -95,7 +95,7 @@ typedef struct SpotLightData
 
 
 
-// Struct for snapshot of local IBL volume. Input only.
+/// Input snapshot of a local IBL reflection probe volume.
 typedef struct ReflectionProbeData
 {
     uint32_t entity_id;
@@ -111,7 +111,7 @@ typedef struct ReflectionProbeData
 
 
 
-// Capture status after DrawWorld. Valid until next DrawWorld call
+/// Capture status returned after `DrawWorld` (valid until the next `DrawWorld` call).
 typedef struct RenderProbeResult
 {
     uint32_t entity_id;
@@ -141,7 +141,7 @@ typedef struct RenderProbeResult
 
 
 
-// Enum for the format of a vertex shader
+/// Vertex layout selector for mesh resources.
 typedef enum RenderVertexFormat
 {
     RENDER_VERTEX_STATIC = 0,
@@ -152,7 +152,7 @@ typedef enum RenderVertexFormat
 
 
 
-// Enum for the usage of a mesh
+/// Buffer update usage hint for mesh resources.
 typedef enum RenderMeshUsage
 {
     RENDER_MESH_STATIC = 0,
@@ -163,16 +163,16 @@ typedef enum RenderMeshUsage
 
 
 
-// Struct for the description of a mesh
+/// Descriptor used to create a GPU mesh.
 typedef struct RenderMeshDesc
 {
     RenderVertexFormat vertex_format;
     RenderMeshUsage usage;
-    const void* vertices;         // Vertex3D* or Vertex3DSkinned*; NULL for empty dynamic meshes
+    const void* vertices;         ///< `Vertex3D*` or `Vertex3DSkinned*`; NULL for empty dynamic meshes.
     uint32_t vertex_count;
     const uint32_t* indices;
     uint32_t index_count;
-    uint32_t max_vertices;        // dynamic reserve; 0 = vertex_count
+    uint32_t max_vertices;        ///< Dynamic buffer capacity; 0 defaults to `vertex_count`.
     uint32_t max_indices;
 } RenderMeshDesc;
 
@@ -180,7 +180,7 @@ typedef struct RenderMeshDesc
 
 
 
-// Structure used to update a mesh
+/// Updated vertex and index buffers passed to `Render_UpdateMesh`.
 typedef struct RenderMeshUpdate
 {
     const void* vertices;
@@ -204,7 +204,7 @@ typedef struct RenderMeshUpdate
 
 
 
-// Enum for a type of texture
+/// Dimensionality/type of a GPU texture resource.
 typedef enum RenderTextureType
 {
     RENDER_TEXTURE_2D = 0,
@@ -215,7 +215,7 @@ typedef enum RenderTextureType
 
 
 
-// Enum for pixel formats
+/// Pixel format of a GPU texture resource.
 typedef enum RenderPixelFormat
 {
     RENDER_FORMAT_R8 = 0,
@@ -230,10 +230,10 @@ typedef enum RenderPixelFormat
 
 
 
-// Enu for the texture filtering
+/// Sampling filter mode for texture minification or magnification.
 typedef enum RenderTextureFilter
 {
-    RENDER_FILTER_DEFAULT = 0,    // backend chooses (OpenGL: 1x1 nearest, else linear mips)
+    RENDER_FILTER_DEFAULT = 0,    ///< Backend default (OpenGL: 1x1 nearest, else linear with mipmaps).
     RENDER_FILTER_NEAREST,
     RENDER_FILTER_LINEAR
 } RenderTextureFilter;
@@ -242,7 +242,7 @@ typedef enum RenderTextureFilter
 
 
 
-// Struct for the description of a texture
+/// Descriptor used to create a GPU 2D or cubemap texture.
 typedef struct RenderTextureDesc
 {
     RenderTextureType type;
@@ -251,8 +251,8 @@ typedef struct RenderTextureDesc
     uint32_t height;
     RenderTextureFilter min_filter;
     RenderTextureFilter mag_filter;
-    const void* pixels;           // 2D texel data (uint8 or float)
-    const void* cube_faces[6];    // right, left, top, bottom, front, back
+    const void* pixels;               ///< 2D texel data (`uint8_t` or `float`).
+    const void* cube_faces[6];        ///< Cubemap faces ordered right, left, top, bottom, front, back.
 } RenderTextureDesc;
 
 
@@ -270,7 +270,7 @@ typedef struct RenderTextureDesc
 
 
 
-// Enum for the format of a shader
+/// Format of shader code passed to `Render_CreateShader`.
 typedef enum RenderShaderFormat
 {
     RENDER_SHADER_GLSL_SOURCE = 0,
@@ -281,12 +281,12 @@ typedef enum RenderShaderFormat
 
 
 
-// Struct for the description of a shader
+/// Descriptor used to compile and link a GPU shader program.
 typedef struct RenderShaderDesc
 {
     RenderShaderFormat format;
     const void* vertex_code;
-    uint32_t vertex_size;         // 0 = NUL-terminated string
+    uint32_t vertex_size;         ///< Byte length; 0 treats code as a null-terminated string.
     const void* fragment_code;
     uint32_t fragment_size;
 } RenderShaderDesc;
@@ -306,10 +306,10 @@ typedef struct RenderShaderDesc
 
 
 
-// CPU-side material description uploaded to the backend
+/// CPU-side material description uploaded to the backend.
 typedef struct RenderMaterialDesc
 {
-    ShaderHandle shader;          // 0 = default PBR path
+    ShaderHandle shader;          ///< 0 selects the default PBR path.
     TextureHandle albedo;
     TextureHandle normal;
     TextureHandle metallic;
@@ -333,13 +333,13 @@ typedef struct RenderMaterialDesc
 
 
 
-// Struct for the description of an environment map
+/// Descriptor used to create a GPU environment map (full IBL or skybox-only).
 typedef struct RenderEnvironmentMapDesc
 {
-    const float* hdr_pixels;   // If set, bake skybox + IBL
+    const float* hdr_pixels;   ///< If non-NULL, bakes skybox + IBL from RGB float equirectangular pixels.
     uint32_t width;
     uint32_t height;
-    TextureHandle skybox;      // If hdr_pixels is NULL, wrap this cubemap as skybox only
+    TextureHandle skybox;      ///< If `hdr_pixels` is NULL, wraps this cubemap as skybox-only.
 } RenderEnvironmentMapDesc;
 
 
@@ -362,7 +362,7 @@ typedef struct RenderEnvironmentMapDesc
 
 
 
-// What the backend should wipe before drawing this view
+/// Attachment clear mask applied before drawing a view.
 typedef enum RenderClearFlags
 {
     RENDER_CLEAR_NONE    = 0,
@@ -375,21 +375,22 @@ typedef enum RenderClearFlags
 
 
 
-// Flags for a submitted render item
+/// Flags controlling how a submitted `RenderItem` is rendered.
 enum
 {
     RENDER_ITEM_TRANSPARENT     = 1u << 0,
     RENDER_ITEM_CAST_SHADOWS    = 1u << 1,
     RENDER_ITEM_RECEIVE_SHADOWS = 1u << 2,
     RENDER_ITEM_PROBE_CAPTURE   = 1u << 3,
-    RENDER_ITEM_UNLIT           = 1u << 4,  // Forward only: outputs albedo * tint with no lighting or tone mapping
-    RENDER_ITEM_SDF_ALPHA       = 1u << 5   // Forward only: albedo alpha is a signed distance field (SDF fonts)
+    RENDER_ITEM_UNLIT           = 1u << 4,  ///< Forward only: outputs `albedo * tint` with no lighting or tone mapping.
+    RENDER_ITEM_SDF_ALPHA       = 1u << 5   ///< Forward only: albedo alpha is a signed distance field (SDF fonts).
 };
 
 
 
 
 
+/// Opaque handle to an offscreen render target (0 = default framebuffer).
 typedef struct RenderTargetHandle
 { 
     uint32_t id;
@@ -399,16 +400,16 @@ typedef struct RenderTargetHandle
 
 
 
-// One drawable submitted to the renderer for the current view
+/// Single drawable submitted to the renderer for a view.
 typedef struct RenderItem
 {
     MeshHandle mesh;
     MaterialHandle material;
     Matrix4 transform;
-    AABB local_bounds;            // mesh-space AABB
-    Matrix4* bone_matrices;       // NULL if static; must remain valid for the DrawWorld/DrawFrame call
+    AABB local_bounds;            ///< Mesh-space axis-aligned bounding box.
+    Matrix4* bone_matrices;       ///< NULL if static; must stay valid for the `DrawWorld`/`DrawFrame` call.
     Color color;
-    float depth_distance;         // transparent sort
+    float depth_distance;         ///< Distance used for back-to-front transparent sorting.
     uint32_t flags;
 } RenderItem;
 
@@ -416,7 +417,7 @@ typedef struct RenderItem
 
 
 
-// Struct for a cameras viewport, matrices, and clear
+/// Camera viewport, matrices, clear settings, and output target for a view.
 typedef struct RenderView
 {
     uint32_t window_width;
@@ -429,16 +430,16 @@ typedef struct RenderView
     RenderClearFlags clear_flags;
     Color clear_color;
 
-    bool has_env_map;              // Whether this view draws the environment (skybox / IBL). Overlay cameras often turn this off.
+    bool has_env_map;              ///< Whether this view draws the environment (skybox / IBL). Overlay cameras often disable this.
 
-    RenderTargetHandle target;     // Output target. 0 is the default framebuffer
+    RenderTargetHandle target;     ///< Output target; 0 targets the default framebuffer.
 } RenderView;
 
 
 
 
 
-// Struct for a render packet to send to renderer
+/// Lighting, probe, environment, and post-processing inputs for a view.
 typedef struct RenderLighting
 {
     Vector3 shadow_camera_pos;
@@ -477,7 +478,8 @@ typedef struct RenderLighting
 
 
 
-// View snapshot. Caller pointers (items and bone matrices) must stay valid for the DrawWorld call. The backend copies items, bones, lights, and probes into its own storage.
+/// View snapshot submitted to `Render_DrawWorld`.
+/// Caller pointers (items and bone matrices) must stay valid for the duration of the call; the backend copies them into internal storage.
 typedef struct RenderWorld
 {
     RenderView view;
@@ -506,25 +508,25 @@ typedef struct RenderWorld
 
 
 
-// Structure holding all renderer settings. Acts as the policy that the renderer uses
+/// Renderer configuration and quality/budget policy.
 typedef struct RendererSettings
 {
-    bool enable_ssao;               // Enable or disable screen space ambient occlusion
-    bool enable_shadows;            // Enable or disable shadow mapping
-    bool enable_lighting;           // Enable or disable the deferred lighting pass
-    bool enable_skybox;             // Enable or disable skybox rendering
-    bool enable_transparency;       // Enable or disable forward transparent pass
-    bool wireframe_mode;            // Render opaque geometry in wireframe mode
+    bool enable_ssao;               ///< Enable screen space ambient occlusion.
+    bool enable_shadows;            ///< Enable shadow mapping.
+    bool enable_lighting;           ///< Enable the deferred lighting pass.
+    bool enable_skybox;             ///< Enable skybox rendering.
+    bool enable_transparency;       ///< Enable the forward transparent pass.
+    bool wireframe_mode;            ///< Render opaque geometry in wireframe mode.
 
-    uint32_t shadow_map_resolution; // e.g., 1024, 2048, 4096
-    float resolution_scale;         // internal render scale; positive values clamp to 0.25-1.0, 0 preserves current
-    float gamma;                    // e.g., 2.2f (default)
-    float exposure;                 // e.g., 1.0f (default)
+    uint32_t shadow_map_resolution; ///< Directional cascade shadow map size (e.g. 1024, 2048, 4096).
+    float resolution_scale;         ///< Internal render scale; positive values clamp to 0.25–1.0, 0 preserves current.
+    float gamma;                    ///< Display gamma (default 2.2f).
+    float exposure;                 ///< Tone-mapping exposure multiplier (default 1.0f).
 
     uint32_t max_draw_items;
     uint32_t max_shadow_cascades;
     uint32_t max_reflection_probes;
-    uint32_t max_active_local_lights; // Combined point/spot light budget per view. 0 = unlimited
+    uint32_t max_active_local_lights; ///< Combined point/spot light budget per view (0 = unlimited).
 } RendererSettings;
 
 
@@ -545,7 +547,7 @@ typedef struct RendererSettings
 // --- Structures for Renderer stats ---
 // -------------------------------------
 
-// GPU timer categories. Timings may describe an older frame than the CPU counters because OpenGL query results are read asynchronously.
+/// GPU timer categories. Timings may describe an older frame than CPU counters because OpenGL query results are read asynchronously.
 typedef enum RenderTimedPass
 {
     RENDER_TIMED_PASS_DIRECTIONAL_SHADOWS = 0,
@@ -563,7 +565,7 @@ typedef enum RenderTimedPass
 
 
 
-// Renderer counters for the most recently completed frame.
+/// Renderer counters and latest resolved GPU timings for a frame.
 typedef struct RenderStats
 {
     uint64_t frame_id;

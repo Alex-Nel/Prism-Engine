@@ -18,7 +18,7 @@
 
 
 
-// Struct for a frame view
+/// View entry within a `RenderFrame`, referencing a slice of `frame->items`.
 typedef struct RenderFrameView
 {
     RenderView view;
@@ -36,8 +36,8 @@ typedef struct RenderFrameView
 
 
 
-// Self-contained snapshot built on the update side and consumed by the renderer.
-// Large arrays are dynamically backed and reused across frames via RenderFrame_Reset / RenderFrame_Free.
+/// Self-contained frame snapshot built on the update side and consumed by the renderer.
+/// Backing arrays are reused across frames via `RenderFrame_Reset` and released by `RenderFrame_Free`.
 typedef struct RenderFrame
 {
     uint64_t frame_id;
@@ -99,7 +99,7 @@ typedef struct RenderFrame
 
 
 
-// Results produced by the renderer for one completed frame
+/// Stats and probe capture status returned for one completed frame.
 typedef struct RenderFrameResult
 {
     uint64_t frame_id;
@@ -112,25 +112,26 @@ typedef struct RenderFrameResult
 
 
 
-// Resets frame fields and counts while keeping allocated backing buffers for reuse
+/// Resets frame fields and counts while retaining allocated backing buffers for reuse (no-op if NULL).
 void RenderFrame_Reset(RenderFrame* frame);
 
-// Releases all dynamically allocated buffers owned by the frame and zeroes the struct
+/// Frees all backing buffers owned by `frame` and zeroes the struct (no-op if NULL).
 void RenderFrame_Free(RenderFrame* frame);
 
-// Appends a render item to the frame, growing the backing buffer if needed
+/// Appends a copy of `item` to `frame->items`, growing capacity as needed (false if NULL or OOM).
 bool RenderFrame_PushItem(RenderFrame* frame, const RenderItem* item);
 
-// Appends a zeroed view slot to the frame, growing the backing buffer if needed
+/// Appends a zeroed view slot to `frame->views`, growing capacity as needed (NULL if `frame` is NULL or OOM).
 RenderFrameView* RenderFrame_PushView(RenderFrame* frame);
 
-// Copies (or deduplicates) a skeleton's bone matrices into pointer-stable frame storage
+/// Copies (or deduplicates by pointer identity) `MAX_BONES` bone matrices into pointer-stable frame storage.
+/// @return Pointer into chunked storage valid until `RenderFrame_Reset`/`RenderFrame_Free`, or NULL on error.
 Matrix4* RenderFrame_CopyBones(RenderFrame* frame, const Matrix4* source_bones);
 
-// Clears extraction-only bone deduplication keys after frame construction finishes
+/// Clears extraction-only bone deduplication keys after frame construction completes.
 void RenderFrame_ClearBoneKeys(RenderFrame* frame);
 
-// Fills a RenderLighting packet referencing this frame's lights and settings
+/// Populates `out` with pointers and settings referencing `frame`'s lighting arrays (no-op if either is NULL).
 void RenderFrame_FillLighting(const RenderFrame* frame, RenderLighting* out);
 
 

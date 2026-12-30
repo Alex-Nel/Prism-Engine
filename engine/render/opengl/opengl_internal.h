@@ -380,7 +380,7 @@ typedef struct OpenGL_Backend
 
 
 
-// Inline functions to get the max draw items for a opengl context
+/// Returns the active per-view draw item limit, clamped to `(0, MAX_COMMANDS]`.
 static inline uint32_t OpenGL_MaxDrawItems(const OpenGL_Backend* internal)
 {
     uint32_t cap = internal->state.settings.max_draw_items;
@@ -391,6 +391,7 @@ static inline uint32_t OpenGL_MaxDrawItems(const OpenGL_Backend* internal)
 
 
 
+/// Returns the active environment map slot for `handle`, or NULL if invalid or inactive.
 static inline GLEnvironmentMap* OpenGL_GetEnvMap(OpenGL_Backend* internal, EnvironmentMapHandle handle)
 {
     if (!internal || handle.id == 0 || handle.id >= MAX_RESOURCES)
@@ -401,6 +402,7 @@ static inline GLEnvironmentMap* OpenGL_GetEnvMap(OpenGL_Backend* internal, Envir
 
 
 
+/// Returns the GL texture object ID for an active handle, or 0 if invalid or inactive.
 static inline GLuint OpenGL_TextureGL(OpenGL_Backend* internal, TextureHandle handle)
 {
     if (!internal || handle.id == 0 || handle.id >= MAX_RESOURCES)
@@ -412,7 +414,7 @@ static inline GLuint OpenGL_TextureGL(OpenGL_Backend* internal, TextureHandle ha
 
 
 
-// Remaps a [0, 1] Z projection (or proj * view) matrix to OpenGL [-1, 1] clip space (z' = 2*z - w)
+/// Remaps a `[0, 1]` Z projection (or `proj * view`) matrix to OpenGL `[-1, 1]` clip space (`z' = 2*z - w`).
 static inline Matrix4 OpenGL_ProjectionToGL(Matrix4 m)
 {
     Matrix4 remap = Matrix4Identity();
@@ -431,19 +433,43 @@ static inline Matrix4 OpenGL_ProjectionToGL(Matrix4 m)
 
 
 
+
+
 // --- OpenGL Lifecycle Functions ---
 
+/// Initializes the OpenGL renderer backend, loading GL functions and creating default pipelines/targets.
+/// @return Owned renderer instance, or NULL if `desc` lacks a window+surface pair or a host GL loader, or if init fails.
 Renderer* OpenGL_Init(const RenderInitDesc* desc);
+
+/// Destroys pooled resources, internal pipeline GL objects, overlay, stats, UBOs, and surface, then frees `r` (no-op if NULL).
 void OpenGL_Shutdown(Renderer* r);
+
+/// Generates the unit UV sphere mesh used for deferred local-light volumes.
 void OpenGL_GenerateLightSphere(OpenGL_Backend* internal);
+
+/// Compiles all embedded forward, deferred, shadow, skybox, overlay, SSAO, and IBL shaders.
 void OpenGL_InitPipelines(OpenGL_Backend* internal);
 
+/// Applies renderer settings, reallocating directional cascades or deferred targets when sizes change.
+/// @note `resolution_scale > 0` clamps to `[0.25, 1.0]`; `gamma <= 0.01` resets to `2.2f`; `exposure <= 0.001` keeps current.
 void OpenGL_SetSettings(Renderer* r, const RendererSettings* settings);
+
+/// Returns the current OpenGL renderer settings (zeroed struct if `r` is NULL).
 RendererSettings OpenGL_GetSettings(Renderer* r);
+
+/// Updates window dimensions, reallocates scaled deferred targets if needed, and sets `glViewport`.
 void OpenGL_Resize(Renderer* r, uint32_t width, uint32_t height);
+
+/// Swaps buffers on an owned surface, or binds framebuffer 0 on a hosted renderer.
 void OpenGL_Present(Renderer* r);
+
+/// Sets swap interval on an owned surface (no-op for hosted contexts).
 void OpenGL_SetVSync(Renderer* r, bool enabled);
+
+/// Makes the renderer's owned OpenGL surface current on the calling thread.
 bool OpenGL_MakeCurrent(Renderer* r);
+
+/// Releases the renderer's current OpenGL context from the calling thread.
 void OpenGL_ReleaseCurrent(Renderer* r);
 
 
@@ -452,34 +478,81 @@ void OpenGL_ReleaseCurrent(Renderer* r);
 
 // --- OpenGL Resource Management Functions ---
 
+/// Allocates and uploads a static, skinned, or dynamic GPU mesh from `desc`, returning `{0}` on failure or full pool.
 MeshHandle OpenGL_CreateMesh(Renderer* r, const RenderMeshDesc* desc);
+
+/// Uploads new vertex and index buffers to an active mesh and recomputes `bounding_radius`.
 void OpenGL_UpdateMesh(Renderer* r, MeshHandle handle, const RenderMeshUpdate* update);
+
+/// Deletes a mesh's VAO/VBO/EBO and releases its pool slot (no-op on invalid/inactive handle).
 void OpenGL_DestroyMesh(Renderer* r, MeshHandle mesh);
 
+
+/// Allocates and uploads a 2D (8-bit or float HDR) or 8-bit cubemap texture, returning `{0}` on failure or full pool.
 TextureHandle OpenGL_CreateTexture(Renderer* r, const RenderTextureDesc* desc);
+
+/// Deletes a texture's GL object and releases its pool slot (no-op on invalid/inactive handle).
 void OpenGL_DestroyTexture(Renderer* r, TextureHandle texture);
 
+
+/// Creates a GPU environment map: bakes full IBL from RGB float HDR pixels, or wraps an existing cubemap as skybox-only.
+/// @note Restores `capture_rbo` to 512x512 and calls `OpenGL_Resize` after HDR baking.
 EnvironmentMapHandle OpenGL_CreateEnvironmentMap(Renderer* r, const RenderEnvironmentMapDesc* desc);
+
+/// Destroys an environment map and any textures it owns (safe with NULL `r`).
 void OpenGL_DestroyEnvironmentMap(Renderer* r, EnvironmentMapHandle handle);
+
+/// Internal helper deleting an environment map's owned textures and clearing its pool slot.
 void OpenGL_DestroyEnvMapInternal(OpenGL_Backend* internal, EnvironmentMapHandle handle);
 
+
+/// Compiles and links a GLSL vertex/fragment shader program and binds standardized UBO and sampler slots.
+/// @return Pool handle, or `{0}` on unsupported format, compile/link failure, or full pool.
 ShaderHandle OpenGL_CreateShader(Renderer* r, const RenderShaderDesc* desc);
+
+/// Compiles and links an internal engine shader (optional geometry stage), returning `{0}` on failure.
 ShaderHandle OpenGL_CompileInternalShader(OpenGL_Backend* internal, const char* name, const char* vertex_src, const char* geom_src, const char* fragment_src);
+
+/// Deletes a shader program and releases its pool slot (no-op on invalid/inactive handle).
 void OpenGL_DestroyShader(Renderer* r, ShaderHandle shader);
+
+/// Binds standardized `std140` UBO block slots and sampler texture units on a linked GL program.
 void OpenGL_BindShaderSlots(GLuint program);
+
+/// Uploads `size` bytes into `slot`, orphaning previous buffer storage (`GL_DYNAMIC_DRAW`).
 void OpenGL_UploadUBO(OpenGL_Backend* internal, OpenGL_UBOSlot slot, const void* data, size_t size);
 
+
+/// Allocates a material slot from `desc`, returning `{0}` if `desc` is NULL or pool is full.
 MaterialHandle OpenGL_CreateMaterial(Renderer* r, const RenderMaterialDesc* desc);
+
+/// Overwrites an active material slot's descriptor (no-op on NULL `desc` or invalid/inactive handle).
 void OpenGL_UpdateMaterial(Renderer* r, MaterialHandle handle, const RenderMaterialDesc* desc);
+
+/// Marks a material slot inactive (no-op on invalid handle).
 void OpenGL_DestroyMaterial(Renderer* r, MaterialHandle handle);
 
+
+/// Allocates and returns a copy of `src` rotated 90 degrees clockwise (caller must `free()`, NULL on invalid args or OOM).
 uint8_t* OpenGL_RotatePixels90CW(const uint8_t* src, int w, int h, int c);
+
+/// Allocates and returns a copy of `src` rotated 90 degrees counter-clockwise (caller must `free()`, NULL on invalid args or OOM).
 uint8_t* OpenGL_RotatePixels90CCW(const uint8_t* src, int w, int h, int c);
 
+
+/// Creates an offscreen RGBA8 color + matching-format depth render target, returning `{0}` if pool is full.
 RenderTargetHandle OpenGL_CreateRenderTarget(Renderer* r, uint32_t width, uint32_t height);
+
+/// Reallocates a render target's attachments keeping its GL texture name stable (no-op if unchanged or invalid).
 void OpenGL_ResizeRenderTarget(Renderer* r, RenderTargetHandle target, uint32_t width, uint32_t height);
+
+/// Deletes a render target's FBO, color texture, and depth renderbuffer (resets `state.output_fbo` to 0 if bound).
 void OpenGL_DestroyRenderTarget(Renderer* r, RenderTargetHandle target);
+
+/// Returns a render target's GL color texture name as `uintptr_t`, or 0 if invalid.
 uintptr_t OpenGL_GetRenderTargetTexture(Renderer* r, RenderTargetHandle target);
+
+/// Returns a render target's FBO name, or 0 (the default framebuffer) if invalid.
 GLuint OpenGL_GetRenderTargetFBO(OpenGL_Backend* internal, RenderTargetHandle target);
 
 
@@ -488,7 +561,11 @@ GLuint OpenGL_GetRenderTargetFBO(OpenGL_Backend* internal, RenderTargetHandle ta
 
 // --- OpenGL Shadow Pipeline Functions ---
 
+/// Renders frustum-culled shadow casters in `command_queue` using `light_space_matrix`.
+/// @pre Caller must bind the target shadow FBO, viewport, polygon offset, and cull state.
 void OpenGL_DrawShadowQueue(OpenGL_Backend* internal, const Matrix4* light_space_matrix);
+
+/// Renders directional cascade, spot (up to 8), and point (up to 8) shadow maps for the current view.
 void OpenGL_ExecuteShadowPass(OpenGL_Backend* internal);
 
 
@@ -497,19 +574,43 @@ void OpenGL_ExecuteShadowPass(OpenGL_Backend* internal);
 
 // --- OpenGL Render Pipeline Functions ---
 
+/// Binds `internal->state.output_fbo` and sets its matching draw/read color buffer (`GL_BACK` for 0).
 void OpenGL_BindOutputFramebuffer(OpenGL_Backend* internal);
+
+/// Renders opaque items `[0, opaque_count)` into the scaled G-buffer (respecting frustum culling and wireframe mode).
 void ExecuteGBufferPass(OpenGL_Backend* internal, uint32_t opaque_count);
+
+/// Accumulates global, probe, point, and spot lighting in linear HDR and tone-maps to `output_fbo`.
+/// When `enable_lighting` is false, blits raw `gAlbedoSpec` directly through the post shader.
 void ExecuteDeferredLightingPass(OpenGL_Backend* internal);
+
+/// Computes and blurs the half-resolution SSAO buffer from G-buffer position and normal textures.
 void ExecuteSSAOPass(OpenGL_Backend* internal);
+
+/// Renders queued items `[start_idx, end_idx)` with the forward pipeline (materials, shadows, skinning).
 void OpenGL_RenderCommandBatch(OpenGL_Backend* internal, uint32_t start_idx, uint32_t end_idx);
+
+/// Draws the current view's environment skybox cubemap at maximum depth (`GL_LEQUAL`).
 void OpenGL_DrawSkybox(OpenGL_Backend* internal);
 
+/// Renders one complete view snapshot (shadows, dirty probes, deferred opaque, skybox, transparents).
 void OpenGL_DrawWorld(Renderer* r, const RenderWorld* world);
+
+/// Renders a complete frame (resize, all views, retained/immediate UI overlays onto FBO 0, stats/probe results, present).
+/// @param out_result Optional output receiving frame stats and probe capture status.
 void OpenGL_DrawFrame(Renderer* r, const RenderFrame* frame, RenderFrameResult* out_result);
+
+/// Copies up to `max_count` probe capture results into `out`, or returns total count if `out` is NULL.
 uint32_t OpenGL_GetProbeResults(Renderer* r, RenderProbeResult* out, uint32_t max_count);
 
+
+/// Copies the most recently published frame stats into `out` (zeroed if `r` is NULL).
 void OpenGL_GetStats(Renderer* r, RenderStats* out);
+
+/// Allocates the ring of OpenGL timer query objects for GPU pass profiling.
 void OpenGL_StatsInit(OpenGL_Backend* internal);
+
+/// Deletes all OpenGL timer query objects and zeroes stats state.
 void OpenGL_StatsShutdown(OpenGL_Backend* internal);
 
 
@@ -518,6 +619,11 @@ void OpenGL_StatsShutdown(OpenGL_Backend* internal);
 
 // --- OpenGL Overlay Pipeline Functions ---
 
+/// Creates the VAO, VBO, and EBO used by the 2D overlay renderer.
 void OpenGL_OverlayInit(Renderer* r);
+
+/// Deletes the overlay VAO, VBO, EBO, and shader (safe with NULL `r`).
 void OpenGL_OverlayShutdown(Renderer* r);
+
+/// Renders a 2D overlay draw list using top-down coordinates (`clip_w/h <= 0` disables scissoring).
 void OpenGL_DrawOverlay(Renderer* r, const OverlayDrawList* list, uint32_t width, uint32_t height);

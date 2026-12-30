@@ -532,6 +532,9 @@ Renderer* OpenGL_Init(const RenderInitDesc* desc)
 // Shuts down an OpenGL renderer
 void OpenGL_Shutdown(Renderer* r)
 {
+    if (!r || !r->backend_internal_data)
+        return;
+
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
 
     OpenGL_OverlayShutdown(r);
@@ -569,6 +572,40 @@ void OpenGL_Shutdown(Renderer* r)
         if (internal->material_pool[i].active)
             Render_DestroyMaterial(r, (MaterialHandle){i});
     }
+
+    // Clean up internal pipeline GL objects
+    glDeleteVertexArrays(1, &internal->quad_vao);
+    glDeleteBuffers(1, &internal->quad_vbo);
+    glDeleteVertexArrays(1, &internal->skybox.vao);
+    glDeleteBuffers(1, &internal->skybox.vbo);
+
+    glDeleteFramebuffers(1, &internal->deferred.lighting_fbo);
+    glDeleteTextures(1, &internal->deferred.lighting_texture);
+    glDeleteVertexArrays(1, &internal->deferred.sphere_vao);
+    glDeleteBuffers(1, &internal->deferred.sphere_vbo);
+    glDeleteBuffers(1, &internal->deferred.sphere_ebo);
+
+    glDeleteFramebuffers(1, &internal->shadow.depthMapFBO);
+    glDeleteTextures(1, &internal->shadow.depthMapTextureArray);
+    glDeleteFramebuffers(1, &internal->shadow.spotDepthMapFBO);
+    glDeleteTextures(1, &internal->shadow.spotDepthMapTextureArray);
+    glDeleteFramebuffers(1, &internal->shadow.pointDepthMapFBO);
+    glDeleteTextures(MAX_SHADOW_CASTING_POINT_LIGHTS, internal->shadow.pointDepthMaps);
+
+    glDeleteFramebuffers(1, &internal->ssao.gBufferFBO);
+    glDeleteTextures(1, &internal->ssao.gPosition);
+    glDeleteTextures(1, &internal->ssao.gNormal);
+    glDeleteTextures(1, &internal->ssao.gAlbedoSpec);
+    glDeleteRenderbuffers(1, &internal->ssao.gDepth);
+    glDeleteFramebuffers(1, &internal->ssao.ssaoFBO);
+    glDeleteFramebuffers(1, &internal->ssao.ssaoBlurFBO);
+    glDeleteTextures(1, &internal->ssao.ssaoColorBuffer);
+    glDeleteTextures(1, &internal->ssao.ssaoColorBufferBlur);
+    glDeleteTextures(1, &internal->ssao.noiseTexture);
+    glDeleteTextures(1, &internal->ssao.fallbackWhiteTexture);
+
+    glDeleteFramebuffers(1, &internal->ibl.capture_fbo);
+    glDeleteRenderbuffers(1, &internal->ibl.capture_rbo);
 
     glDeleteBuffers(OPENGL_UBO_COUNT, internal->ubos);
     RenderGLSurface_Shutdown(&internal->surface);
