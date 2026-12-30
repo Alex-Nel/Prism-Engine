@@ -118,11 +118,6 @@ static bool EngineRenderCommand_Dispatch(EngineRenderCommandDispatch* dispatch, 
         Platform_UnlockMutex(dispatch->mutex);
         return true;
     }
-    if (type == RENDER_COMMAND_SET_SETTINGS && input)
-    {
-        dispatch->cached_settings = *(const RendererSettings*)input;
-        dispatch->cached_settings_valid = true;
-    }
     
     // Only one borrowed command payload may be pending at a time
     dispatch->active_callers++;
@@ -135,6 +130,12 @@ static bool EngineRenderCommand_Dispatch(EngineRenderCommandDispatch* dispatch, 
         Platform_BroadcastCondition(dispatch->command_complete);
         Platform_UnlockMutex(dispatch->mutex);
         return true;
+    }
+
+    if (type == RENDER_COMMAND_SET_SETTINGS && input)
+    {
+        dispatch->cached_settings = *(const RendererSettings*)input;
+        dispatch->cached_settings_valid = true;
     }
     
     // Publish the command and wake the thread that owns the graphics context

@@ -39,6 +39,9 @@ static int CompareProbePriority(const void* a, const void* b)
 // Gathers all the lights in a scene and puts them into a lighting packet.
 void Engine_GatherSceneLights(PrismEngine* engine, Scene* scene, RenderLighting* lighting, DirectionalLightData* dir_lights, uint32_t max_dir, PointLightData* point_lights, uint32_t max_point, SpotLightData* spot_lights, uint32_t max_spot)
 {
+    if (!scene || !lighting)
+        return;
+
     uint32_t dir_count = 0, point_count = 0, spot_count = 0;
     uint32_t light_mask = COMPONENT_TRANSFORM | COMPONENT_LIGHT;
     float pi = 3.14159265359f;
@@ -115,6 +118,9 @@ void Engine_GatherSceneLights(PrismEngine* engine, Scene* scene, RenderLighting*
 // Gathers active local IBL probes as value data. Capture results are queried after rendering.
 void Engine_GatherReflectionProbes(PrismEngine* engine, Scene* scene, RenderLighting* lighting, ReflectionProbeData* probes, uint32_t max_probes)
 {
+    if (!scene || !lighting || !probes)
+        return;
+
     uint32_t count = 0;
     const uint32_t required_mask = COMPONENT_TRANSFORM | COMPONENT_REFLECTION_PROBE;
 
@@ -237,6 +243,9 @@ void Engine_ApplyFrameResults(PrismEngine* engine, Scene* scene, const RenderFra
 // Gathers and sorts all cameras in a scene
 uint32_t Engine_GatherAndSortCameras(PrismEngine* engine, Scene* scene, ActiveCamera* active_cameras)
 {
+    if (!scene || !active_cameras)
+        return 0;
+
     uint32_t camera_count = 0;
     uint32_t cam_mask = COMPONENT_TRANSFORM | COMPONENT_CAMERA;
 
@@ -385,7 +394,7 @@ uint32_t Engine_GatherVisibleGeometry(PrismEngine* engine, Scene* scene, Vector3
         Matrix4* bone_ptr = NULL;
         uint32_t anim_id = rc->root_animator_entity_id;
 
-        if (anim_id != 0 && anim_id != ENTITY_NONE && (scene->component_masks[anim_id] & COMPONENT_ANIMATOR))
+        if (anim_id != 0 && anim_id != ENTITY_NONE && anim_id < MAX_ENTITIES && (scene->component_masks[anim_id] & COMPONENT_ANIMATOR))
             bone_ptr = scene->animators[anim_id].final_bone_matrices;
         else if (scene->component_masks[i] & COMPONENT_ANIMATOR)
             bone_ptr = scene->animators[i].final_bone_matrices;
@@ -450,7 +459,11 @@ uint32_t Engine_GatherVisibleGeometry(PrismEngine* engine, Scene* scene, Vector3
         float dz = cam_pos.z - sprite_pos.z;
         float dist_sq = (dx * dx) + (dy * dy) + (dz * dz);
 
-        float aspect_x = (float)sprite->material->albedo_texture->width / (float)sprite->material->albedo_texture->height;
+        float aspect_x = 1.0f;
+        Texture* albedo = sprite->material->albedo_texture;
+        if (albedo && albedo->height > 0)
+            aspect_x = (float)albedo->width / (float)albedo->height;
+        
         Matrix4 aspect_matrix = Matrix4Identity();
         aspect_matrix.m00 = aspect_x;
         

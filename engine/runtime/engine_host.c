@@ -26,8 +26,6 @@ bool Engine_InitHosted(PrismEngine* engine, const EngineHostDesc* desc)
     engine->host.set_mouse_capture = desc->set_mouse_capture;
     engine->host.user_data = desc->user_data;
     
-    IO_SetEngineAssetRoot(desc->engine_assets_root);
-    
     // The host's context must be current. The renderer loads from it and never owns a surface
     RenderInitDesc render_desc = {
         .api = desc->api,
@@ -45,6 +43,8 @@ bool Engine_InitHosted(PrismEngine* engine, const EngineHostDesc* desc)
         Log_Error("Renderer failed to initialize.\n");
         return false;
     }
+
+    IO_SetEngineAssetRoot(desc->engine_assets_root);
     
     // Rendering stays on the host's thread, so no render worker is started
     if (!Engine_InitSystems(engine, desc->use_internal_ui, false))
@@ -68,6 +68,9 @@ bool Engine_InitHosted(PrismEngine* engine, const EngineHostDesc* desc)
 // Records a hosted mouse capture change and lets the host apply it to its own window
 void Engine_SetHostMouseCapture(PrismEngine* engine, bool captured)
 {
+    if (!engine)
+        return;
+    
     engine->host.mouse_captured = captured;
     if (engine->host.set_mouse_capture)
         engine->host.set_mouse_capture(captured, engine->host.user_data);

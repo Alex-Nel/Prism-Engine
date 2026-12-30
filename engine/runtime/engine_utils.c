@@ -5,7 +5,7 @@
 // Get a pointer to the main window
 Window* Engine_GetMainWindow(PrismEngine* engine)
 {
-    return engine->window;
+    return engine ? engine->window : NULL;
 }
 
 
@@ -15,7 +15,7 @@ Window* Engine_GetMainWindow(PrismEngine* engine)
 // Get a pointer to the main renderer
 Renderer* Engine_GetRenderer(PrismEngine* engine)
 {
-    return engine->renderer;
+    return engine ? engine->renderer : NULL;
 }
 
 
@@ -25,7 +25,7 @@ Renderer* Engine_GetRenderer(PrismEngine* engine)
 // Get a pointer to this engine's asset manager
 AssetManager* Engine_GetAssetManager(PrismEngine* engine)
 {
-    return engine->asset_manager;
+    return engine ? engine->asset_manager : NULL;
 }
 
 
@@ -49,6 +49,9 @@ RenderStats Engine_GetRenderStats(PrismEngine* engine)
 // Captures the mouse to the window
 void Engine_CaptureMouse(PrismEngine* engine)
 {
+    if (!engine)
+        return;
+
     if (engine->is_hosted)
     {
         Engine_SetHostMouseCapture(engine, true);
@@ -65,6 +68,9 @@ void Engine_CaptureMouse(PrismEngine* engine)
 // Releases the mouse from the window
 void Engine_ReleaseMouse(PrismEngine* engine)
 {
+    if (!engine)
+        return;
+
     if (engine->is_hosted)
     {
         Engine_SetHostMouseCapture(engine, false);
@@ -82,6 +88,9 @@ void Engine_ReleaseMouse(PrismEngine* engine)
 // Returns if the mouse is captured
 bool Engine_IsMouseCaptured(PrismEngine* engine)
 {
+    if (!engine)
+        return false;
+
     if (engine->is_hosted)
         return engine->host.mouse_captured;
 
@@ -95,6 +104,9 @@ bool Engine_IsMouseCaptured(PrismEngine* engine)
 // Sets the engines target FPS
 void Engine_SetTargetFPS(PrismEngine* engine, uint32_t fps)
 {
+    if (!engine)
+        return;
+
     engine->target_fps = fps;
     Time_SetTargetFPS(fps);
 }
@@ -103,6 +115,9 @@ void Engine_SetTargetFPS(PrismEngine* engine, uint32_t fps)
 // Returns the current target FPS
 uint32_t Engine_GetTargetFPS(PrismEngine* engine)
 {
+    if (!engine)
+        return 0;
+    
     return Time_GetTargetFPS();
 }
 
