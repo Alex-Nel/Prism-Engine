@@ -3,7 +3,7 @@
 
 
 
-// A collider belongs to exactly one collision layer.
+/// Single collision layer bit assigned to a collider.
 typedef enum CollisionLayer
 {
     COLLISION_LAYER_NONE      = 0,
@@ -26,7 +26,7 @@ typedef enum CollisionLayer
 
 
 
-// A collision mask is a set of layers. Values may be combined with bitwise OR.
+/// Bitmask of collision layers a collider interacts with (combine with bitwise OR).
 typedef enum CollisionMask
 {
     COLLISION_MASK_NONE      = 0,

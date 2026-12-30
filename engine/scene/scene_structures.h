@@ -33,7 +33,7 @@
 
 
 
-// Enum for all Component Masks
+/// Bitmask flags indicating which components are attached to an entity.
 typedef enum
 {
     COMPONENT_NONE                     = 0,
@@ -68,15 +68,18 @@ typedef enum
 
 typedef struct Scene Scene;
 
-// Struct for an entity
-// Contains it's ID and pointer to the scene it's in
+
+
+/// Lightweight handle referencing an entity within a scene.
 typedef struct Entity
 {
-    uint32_t id;
-    Scene* scene;
+    uint32_t id;   ///< Slot index in the scene's component arrays, or @c ENTITY_NONE if invalid.
+    Scene* scene;  ///< Owning scene, or @c NULL if invalid.
 } Entity;
 
-// ID for an invalid entity
+
+
+/// Sentinel ID representing an invalid or absent entity.
 #define ENTITY_NONE (uint32_t) 0xFFFFFFFF
 
 
@@ -85,11 +88,11 @@ typedef struct Entity
 
 // --- Function pointers for custom scripts ---
 
-// Script callback (Start, Update, FixedUpdate, Destroy, Enable, Disable)
+/// Script lifecycle callback (Start, Update, FixedUpdate, Destroy, Enable, Disable).
 typedef void (*ScriptCallback)(Entity entity, void* instance_data);
-// On Collision function (any kind)
+/// Callback invoked on physics collision or trigger events.
 typedef void (*CollisionCallback)(Entity self, Entity other, void* instance_data);
-// Pointer / UI event function
+/// Callback invoked on retained UI pointer events.
 typedef void (*PointerCallback)(Entity entity, void* instance_data);
 
 
@@ -101,7 +104,7 @@ typedef void (*PointerCallback)(Entity entity, void* instance_data);
 // -------------------------------- //
 
 
-// An entities name
+/// Stores an entity's null-terminated display name.
 typedef struct NameComponent
 {
     char name[MAX_NAME_LENGTH];
@@ -109,7 +112,7 @@ typedef struct NameComponent
 
 
 
-// An entities tag
+/// Stores an entity's null-terminated tag string.
 typedef struct TagComponent
 {
     char tag[MAX_NAME_LENGTH];
@@ -117,28 +120,28 @@ typedef struct TagComponent
 
 
 
-// Transform: an entities positional parts within the scene
+/// Local and cached world transform plus intrusive scene hierarchy links.
 typedef struct Transform
 {
     Entity entity;
     Vector3 local_position;
-    Vector3 local_rotation_euler;
+    Vector3 local_rotation_euler;   ///< Euler angles `(pitch, yaw, roll)` in radians.
     Quaternion local_rotation;
     Vector3 local_scale;
 
-    Matrix4 world_matrix; 
+    Matrix4 world_matrix;   ///< Cached local-to-world matrix; updated when @c is_dirty is cleared.
 
-    uint32_t parent_id;
-    uint32_t first_child_id;
-    uint32_t next_sibling_id;
-    uint32_t prev_sibling_id;
+    uint32_t parent_id;        ///< Parent entity ID, or @c ENTITY_NONE for root entities.
+    uint32_t first_child_id;   ///< First child entity ID, or @c ENTITY_NONE.
+    uint32_t next_sibling_id;  ///< Next sibling entity ID, or @c ENTITY_NONE.
+    uint32_t prev_sibling_id;  ///< Previous sibling entity ID, or @c ENTITY_NONE.
     
-    bool is_dirty; 
+    bool is_dirty;   ///< True when @c world_matrix must be recomputed from local fields.
 } Transform;
 
 
 
-// Component that holds rendering information
+/// Attaches a static mesh and material for rendering.
 typedef struct MeshRendererComponent
 {
     Entity entity;
@@ -153,7 +156,7 @@ typedef struct MeshRendererComponent
 
 
 
-// Component that holds skinned mesh rendering information
+/// Attaches a skinned mesh and material for skeletal rendering.
 typedef struct SkinnedMeshRendererComponent
 {
     Entity entity;
@@ -165,14 +168,14 @@ typedef struct SkinnedMeshRendererComponent
     bool casts_shadows;
     bool receives_shadows;
 
-    AABB pose_bounds; // Updated each frame for frustum culling
+    AABB pose_bounds;   ///< World-space bounds updated each frame for frustum culling.
 
-    uint32_t root_animator_entity_id;
+    uint32_t root_animator_entity_id;   ///< Entity ID hosting the driving @c AnimatorComponent.
 } SkinnedMeshRendererComponent;
 
 
 
-// Defines what the camera wipes before drawing
+/// Bitmask of buffers cleared by a camera before rendering.
 typedef enum CameraClearFlags
 {
     CLEAR_NONE    = 0,
@@ -183,29 +186,29 @@ typedef enum CameraClearFlags
 
 
 
-// Camera component for rendering
+/// Perspective camera defining a render view and layer filter.
 typedef struct CameraComponent
 {
     Entity entity;
     bool is_active;
-    float fov;
-    float nearZ;
-    float farZ;
+    float fov;   ///< Vertical field of view in degrees (falls back to 60 if <= 0).
+    float nearZ; ///< Near clipping plane distance.
+    float farZ;  ///< Far clipping plane distance.
 
-    uint32_t culling_masks; // Can be several layer masks
+    uint32_t culling_masks; ///< Bitmask of entity layers visible to this camera.
 
-    int render_order; // Lower numbers render first
+    int render_order; ///< Lower values render first.
     CameraClearFlags clear_flags;
 
-    uint32_t viewport_x;
-    uint32_t viewport_y;
-    uint32_t viewport_width;
-    uint32_t viewport_height;
+    uint32_t viewport_x;        ///< Overwritten to 0 each frame during view setup when frame size is nonzero.
+    uint32_t viewport_y;        ///< Overwritten to 0 each frame during view setup when frame size is nonzero.
+    uint32_t viewport_width;    ///< Overwritten to the frame width each frame during view setup when nonzero.
+    uint32_t viewport_height;   ///< Overwritten to the frame height each frame during view setup when nonzero.
 } CameraComponent;
 
 
 
-// Enum for differnet light types
+/// Light emission type.
 typedef enum LightType 
 {
     LIGHT_DIRECTIONAL = 0,
@@ -215,7 +218,7 @@ typedef enum LightType
 
 
 
-// Point light component
+/// Directional, point, or spot light component.
 typedef struct LightComponent
 {
     Entity entity;
@@ -224,30 +227,29 @@ typedef struct LightComponent
     Color color;
     float intensity;
 
-    // Ambient light
     float ambient_strength;
     
-    // Attenuation (Falloff) variables (for point and spot lights):
-    float constant;     // usually 1.0f
-    float linear;       // smaller means light travels further
-    float quadratic;    // smaller means light travels further
+    // Attenuation (falloff) variables for point and spot lights
+    float constant;     ///< Constant attenuation term (default 1.0f).
+    float linear;       ///< Linear attenuation term; smaller values travel further.
+    float quadratic;    ///< Quadratic attenuation term; smaller values travel further.
 
-    // Spot light constraints (Represented in degrees)
-    float inner_cut_off;
-    float outer_cut_off;
+    // Spot light cone constraints
+    float inner_cut_off;   ///< Inner cone half-angle in degrees.
+    float outer_cut_off;   ///< Outer cone half-angle in degrees.
 
-    float shadow_box_size;
-    uint8_t shadow_cascade_count; // 1 = single map (default) | 2-4 = CSM slices up to shadow_max_distance
-    float shadow_max_distance;
-    float cascade_split_lambda;   // 0 = uniform, 1 = logarithmic, 0.5 = practical
-    float cascade_blend_fraction; // 0..1 slice fraction cross-faded at each split (CSM only)
+    float shadow_box_size;        ///< Orthographic half-size for single-map directional shadows (<= 0 falls back to 20.0f).
+    uint8_t shadow_cascade_count; ///< 1 = single map (default), 2-4 = CSM slices up to @c shadow_max_distance.
+    float shadow_max_distance;    ///< Maximum shadow distance used for CSM slices.
+    float cascade_split_lambda;   ///< 0 = uniform, 1 = logarithmic, 0.5 = practical split.
+    float cascade_blend_fraction; ///< 0..1 slice fraction cross-faded at each cascade split (CSM only).
     
     bool casts_shadows;
 } LightComponent;
 
 
 
-// Collider Types
+/// Shape type for a physics collider.
 typedef enum ColliderType
 {
     COLLIDER_BOX,
@@ -257,7 +259,7 @@ typedef enum ColliderType
 
 
 
-// Event dispatcher enum
+/// Phase of a physics collision or trigger event.
 typedef enum
 {
     EVENT_ENTER,
@@ -267,7 +269,7 @@ typedef enum
 
 
 
-// The Collider Unified Component
+/// Unified physics collider component supporting box, sphere, and mesh shapes.
 typedef struct ColliderComponent
 {
     Entity owner;
@@ -276,10 +278,10 @@ typedef struct ColliderComponent
     bool is_trigger;
     bool is_convex;
     
-    void* physics_handle;
+    void* physics_handle;   ///< Opaque handle owned by the physics world.
 
     Mesh* mesh_ptr;
-    Vector3 extents;
+    Vector3 extents;        ///< Full box size (width, height, depth); halved internally for Box3D.
     float radius;
     Vector3 mesh_scale;
 
@@ -292,7 +294,7 @@ typedef struct ColliderComponent
 
 
 
-// Rigidbody component and variables
+/// Dynamic or kinematic rigidbody properties paired with a collider.
 typedef struct RigidbodyComponent
 {
     Entity owner;
@@ -310,7 +312,7 @@ typedef struct RigidbodyComponent
 
 
 
-// An audio listener component (plays audio)
+/// Marks the entity as the active 3D audio listener.
 typedef struct AudioListenerComponent
 {
     Entity entity;
@@ -319,7 +321,7 @@ typedef struct AudioListenerComponent
 
 
 
-// The speaker component
+/// Audio playback source supporting 2D and 3D spatialized clips.
 typedef struct AudioSourceComponent
 {
     Entity entity;
@@ -332,16 +334,16 @@ typedef struct AudioSourceComponent
     bool play_on_awake;
     bool is_playing;
     
-    bool is_spatial; // True = 3D audio, False = 2D background music
+    bool is_spatial;    ///< True for 3D spatial audio, false for 2D playback.
     
-    // 3D settings
-    float min_distance; // Distance where volume starts dropping
-    float max_distance; // Distance where volume becomes silent
+    // 3D attenuation settings
+    float min_distance; ///< Distance where volume attenuation begins.
+    float max_distance; ///< Distance where audio reaches silence.
 } AudioSourceComponent;
 
 
 
-// An animation component that plays an animation
+/// Drives skeletal animation playback for a skeleton and clip.
 typedef struct AnimatorComponent
 {
     Entity entity;
@@ -350,27 +352,27 @@ typedef struct AnimatorComponent
     Skeleton* skeleton;
     AnimationClip* current_clip;
 
-    float current_time_ticks;
+    float current_time_ticks;       ///< Current playback position in animation ticks.
     bool is_playing;
     float playback_speed;
 
-    Matrix4* final_bone_matrices;
+    Matrix4* final_bone_matrices;   ///< Per-bone palette written during animation updates.
 } AnimatorComponent;
 
 
 
-// A bone attachment for complex models
+/// Attaches an entity's transform to a specific bone of a parent skeleton.
 typedef struct BoneAttachmentComponent
 {
     Entity owner;
     bool is_active;
-    int target_bone_index;       // The integer ID of the bone in the skeleton
-    Matrix4 local_offset;        // An offset matrix to adjust how the item sits in the hand
+    int target_bone_index;   ///< Index of the target bone in the parent skeleton.
+    Matrix4 local_offset;    ///< Local transform offset relative to the target bone.
 } BoneAttachmentComponent;
 
 
 
-// A line renderer component for 2D lines
+/// Renders a polyline strip or loop with interpolated thickness.
 typedef struct LineRendererComponent
 {
     Entity entity;
@@ -390,7 +392,7 @@ typedef struct LineRendererComponent
 
 
 
-// A Sprite Renderer Component
+/// Renders a textured or tinted quad sprite.
 typedef struct SpriteRendererComponent
 {
     Entity entity;
@@ -403,40 +405,40 @@ typedef struct SpriteRendererComponent
 
 
 
-// World units covered by one pixel of font size (font_size 100 is one unit tall at size_scale 1)
+/// World units per pixel of font size (@c font_size 100 is 1 world unit tall at @c size_scale 1).
 #define TEXT_RENDERER_UNITS_PER_PIXEL 0.01f
 
-// Renders a text scope in 3D space, aligned around the entity's origin
+/// Renders a @c TextScope in 3D space aligned around the entity's origin.
 typedef struct TextRendererComponent
 {
     Entity entity;
     bool is_active;
 
     TextScope scope;
-    float size_scale;                     // 0 = hidden, 1 = default size, 2 = double size
+    float size_scale;                     ///< 0 = hidden, 1 = default size, 2 = double size.
     TextHorizontalAlign horizontal_align;
     TextVerticalAlign vertical_align;
-    bool is_lit;                          // false draws the exact text color, true shades it with the scene lights and shadows
+    bool is_lit;                          ///< False draws unlit text color; true shades with scene lights and shadows.
     
     Mesh* dynamic_mesh;
     Material* material;
-    uint32_t layout_hash;                 // The glyph mesh is rebuilt when this no longer matches the layout inputs
+    uint32_t layout_hash;                 ///< Glyph mesh is rebuilt when this differs from current layout inputs.
 } TextRendererComponent;
 
 
 
-// A local IBL volume. Its radiance cubemap is captured once and regenerated whenever the probe revision changes.
+/// Local IBL volume whose radiance cubemap is captured once and regenerated on @c revision change.
 typedef struct ReflectionProbeComponent
 {
     Entity entity;
     bool is_active;
 
-    Vector3 box_extents;
+    Vector3 box_extents;   ///< Local half-extents of the probe volume (scaled by entity world scale).
     float blend_distance;
     
     int32_t priority;
-    uint32_t capture_resolution;
-    uint32_t revision;
+    uint32_t capture_resolution;   ///< Cubemap face resolution in pixels.
+    uint32_t revision;             ///< Increment to trigger recapture.
     
     bool dirty;
     bool captured;
@@ -451,7 +453,7 @@ typedef struct ReflectionProbeComponent
 
 // --- Retained UI Components ---
 
-// Enum for the scale mode of a canvas
+/// Scaling strategy used by a @c UICanvasComponent.
 typedef enum UICanvasScaleMode
 {
     UI_CANVAS_CONSTANT_PIXEL_SIZE = 0,
@@ -460,7 +462,7 @@ typedef enum UICanvasScaleMode
 
 
 
-// Enum for the alignment of a UI Text component
+/// Horizontal text alignment for a @c UITextComponent.
 typedef enum UITextAlignment
 {
     UI_TEXT_ALIGN_LEFT,
@@ -470,7 +472,7 @@ typedef enum UITextAlignment
 
 
 
-// Enum for the state of a UI Button component
+/// Visual interaction state of a @c UIButtonComponent.
 typedef enum UIButtonState
 {
     UI_BUTTON_STATE_NORMAL,
@@ -481,7 +483,7 @@ typedef enum UIButtonState
 
 
 
-// Enum for each of the pointer events
+/// Pointer event dispatched to retained UI elements.
 typedef enum UIPointerEvent
 {
     UI_POINTER_ENTER,
@@ -493,7 +495,7 @@ typedef enum UIPointerEvent
 
 
 
-// A UI Canvas that contains several other UI components
+/// Root container defining layout scaling and draw order for retained UI elements.
 typedef struct UICanvasComponent
 {
     Entity entity;
@@ -510,17 +512,18 @@ typedef struct UICanvasComponent
 
 
 
-// A Rect Transform, required for any UI component
+/// 2D layout rectangle required by every retained UI component.
+/// Anchors and pivot use normalized top-left coordinates: (0, 0) top-left, (1, 1) bottom-right.
 typedef struct RectTransformComponent
 {
     Entity entity;
 
     // Vector2's are interpreted as:   (0, 0) top left   (1, 1) bottom right
-    Vector2 anchor_min;          // The minimum (normalized) point where the element binds itself to the parent.
-    Vector2 anchor_max;          // The maximum (normalized) point where the element binds itself to the parent.
-    Vector2 pivot;               // The "Center" of the UI element, where position/rotataing/scaling is relative to.
-    Vector2 size_delta;          // The absolute width/height if anchors are equal, or the margins/padding if their not
-    Vector2 anchored_position;   // The 'offset' if anchors are equal, or an offset from the center of the stretched rectangle.
+    Vector2 anchor_min;          ///< Normalized minimum anchor bound within the parent rect.
+    Vector2 anchor_max;          ///< Normalized maximum anchor bound within the parent rect.
+    Vector2 pivot;               ///< Normalized origin point within the element rect.
+    Vector2 size_delta;          ///< Absolute width/height when anchors match, or margins/padding when stretched.
+    Vector2 anchored_position;   ///< Offset from the anchor point (or stretched rectangle center).
 
     float screen_x;
     float screen_y;
@@ -532,7 +535,7 @@ typedef struct RectTransformComponent
 
 
 
-// A UI Image component, renders a image as an overlay
+/// Retained UI overlay image.
 typedef struct UIImageComponent
 {
     Entity entity;
@@ -544,7 +547,7 @@ typedef struct UIImageComponent
 
 
 
-// A UI Text component, renders text
+/// Retained UI overlay text block.
 typedef struct UITextComponent
 {
     Entity entity;
@@ -560,7 +563,7 @@ typedef struct UITextComponent
 
 
 
-// A UI Button component, renders an interactable button
+/// Interactable retained UI button with per-state tint colors.
 typedef struct UIButtonComponent
 {
     Entity entity;
@@ -580,10 +583,9 @@ typedef struct UIButtonComponent
 
 
 
-// Forward decleration of cJSON struct
 struct cJSON;
 
-// Instance of a custom script and all special functions
+/// Single script attachment with lifecycle, physics, UI pointer, and serialization callbacks.
 typedef struct ScriptInstance
 {
     Entity entity;
@@ -619,7 +621,7 @@ typedef struct ScriptInstance
 
 
 
-// Custom scripting component
+/// Holds all script instances attached to an entity.
 typedef struct ScriptComponent
 {
     ScriptInstance instances[MAX_SCRIPTS_PER_ENTITY];
@@ -637,7 +639,7 @@ typedef struct ScriptComponent
 
 // --- Retained UI State ---
 
-// An entry for the order of Canvases
+/// Sort key pairing a canvas entity ID with its draw order.
 typedef struct UICanvasSortEntry
 {
     uint32_t entity_id;
@@ -646,7 +648,7 @@ typedef struct UICanvasSortEntry
 
 
 
-// The state of the retained UI
+/// Per-scene retained UI layout, draw list, and pointer interaction state.
 typedef struct RetainedUIState
 {
     OverlayDrawList draw_list;
@@ -671,6 +673,8 @@ typedef struct RetainedUIState
 
 
 // --- The Scene Struct ---
+
+/// Flat structure-of-arrays container holding entities, components, UI, physics, and environment state.
 typedef struct Scene
 {
     uint32_t component_masks[MAX_ENTITIES];
@@ -714,10 +718,10 @@ typedef struct Scene
 
     // Other Variables for the state of this scene
 
-    AssetManager* asset_manager;      // Asset Manager that this scene loads/creates assets through
+    AssetManager* asset_manager;      ///< Asset manager used to load and create scene assets.
     uint32_t main_camera_id;
     PhysicsWorldHandle physics_world;
-    Vector3 gravity;
+    Vector3 gravity;                  ///< Default {0, -9.81, 0}.
 
 
 
@@ -728,7 +732,7 @@ typedef struct Scene
     Color background_color;
     Color ambient_color;
     float ambient_illumination;
-    float exposure;
+    float exposure;                  ///< Values <= 0.001f fall back to 1.0f.
 
 
 

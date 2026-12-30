@@ -126,9 +126,9 @@ void Transform_SetGlobalScale(Transform* t, Transform* parent_t, Vector3 global_
         Vector3 parent_global_scale = Transform_GetGlobalScale(parent_t);
         
         t->local_scale = (Vector3){
-            global_scale.x / parent_global_scale.x,
-            global_scale.y / parent_global_scale.y,
-            global_scale.z / parent_global_scale.z
+            fabsf(parent_global_scale.x) > 1e-6f ? global_scale.x / parent_global_scale.x : global_scale.x,
+            fabsf(parent_global_scale.y) > 1e-6f ? global_scale.y / parent_global_scale.y : global_scale.y,
+            fabsf(parent_global_scale.z) > 1e-6f ? global_scale.z / parent_global_scale.z : global_scale.z
         };
     }
     
