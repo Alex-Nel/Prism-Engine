@@ -427,12 +427,22 @@ bool Platform_PollEvents(Event* e)
                 break;
 
             case SDL_EVENT_WINDOW_MINIMIZED:
-                e->type = EVENT_WINDOW_MINIMIZED;
-                break;
+                {
+                    Window* win = WindowFromEvent(&sdl_event.window);
+                    if (win)
+                        win->is_minimized = true;
+                    e->type = EVENT_WINDOW_MINIMIZED;
+                    break;
+                }
 
             case SDL_EVENT_WINDOW_RESTORED:
-                e->type = EVENT_WINDOW_RESTORED;
-                break;
+                {
+                    Window* win = WindowFromEvent(&sdl_event.window);
+                    if (win)
+                        win->is_minimized = false;
+                    e->type = EVENT_WINDOW_RESTORED;
+                    break;
+                }
 
             case SDL_EVENT_KEY_DOWN:
             case SDL_EVENT_KEY_UP:
@@ -617,7 +627,7 @@ void Platform_SetWindowSize(Window* window, uint32_t width, uint32_t height)
 // Sets the window to minimized or shown
 void Platform_SetWindowMinimized(Window* window, bool minimized)
 {
-    if (!window)
+    if (!window || !window->sdl_window)
         return;
 
     if (window->is_minimized == minimized)

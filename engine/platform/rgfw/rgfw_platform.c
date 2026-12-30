@@ -171,6 +171,7 @@ static KeyCode TranslateKey(RGFW_key rgfw_key)
         case RGFW_equals:    return KEYCODE_EQUALS;
         case RGFW_backSpace: return KEYCODE_BACKSPACE;
 
+        case RGFW_tab:          return KEYCODE_TAB;
         case RGFW_bracket:      return KEYCODE_LEFTBRACKET;
         case RGFW_closeBracket: return KEYCODE_RIGHTBRACKET;
         case RGFW_backSlash:    return KEYCODE_BACKSLASH;
@@ -247,7 +248,7 @@ static bool IsPrintableKey(RGFW_key key)
 
 
 
-// Translate SDL Mouse Buttons to Engine Button enums
+// Translate RGFW Mouse Buttons to Engine Button enums
 static MouseButton TranslateMouseButton(uint8_t rgfw_button)
 {
     switch (rgfw_button)
@@ -541,10 +542,14 @@ bool Platform_PollEvents(Event* e)
 	                break;
 
 	            case RGFW_windowMinimized:
+                    if (win)
+                        win->is_minimized = true;
 	                e->type = EVENT_WINDOW_MINIMIZED;
 	                break;
 
 	            case RGFW_windowRestored:
+                    if (win)
+                        win->is_minimized = false;
 	                e->type = EVENT_WINDOW_RESTORED;
 	                break;
 
@@ -1336,7 +1341,7 @@ PlatformThread* Platform_CreateThread(PlatformThreadFunction function, const cha
 
 
 
-// Waits for a platform thread and releases its SDL thread object
+// Waits for a platform thread and releases its thread object
 void Platform_JoinThread(PlatformThread* thread, int* result)
 {
 	if (!thread)
