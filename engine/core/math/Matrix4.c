@@ -486,6 +486,9 @@ Quaternion QuaternionFromMatrix(Matrix4 m)
 
     // Ensure the resulting quaternion is perfectly normalized
     float length = sqrtf(q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w);
+    if (length == 0.0f)
+        return (Quaternion){ 0.0f, 0.0f, 0.0f, 1.0f };
+    
     q.x /= length; q.y /= length; q.z /= length; q.w /= length;
 
     return q;

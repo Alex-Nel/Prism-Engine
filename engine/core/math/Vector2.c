@@ -100,7 +100,7 @@ Vector2 Vector2Normalize(Vector2 v)
 
 
 //
-// Cross product of 2 vectors
+// Dot product of 2 vectors
 //
 float Vector2Dot(Vector2 a, Vector2 b)
 {
@@ -182,8 +182,8 @@ Vector2 Vector2Slerp(Vector2 start, Vector2 end, float t)
     // Clamp to avoid floating-point inaccuracies pushing cosTheta out of [-1, 1]
     cosTheta = fmaxf(-1.0f, fminf(cosTheta, 1.0f));
 
-    // If vectors are nearly parallel (collinear), fallback to Lerp to avoid division by zero
-    if (cosTheta > 0.9995f)
+    // If vectors are nearly collinear or antiparallel, fallback to Lerp to avoid division by zero
+    if (cosTheta > 0.9995f || cosTheta < -0.9995f)
         return Vector2Lerp(start, end, t);
 
     // Calculate the angle and its sine

@@ -98,11 +98,13 @@ void Entity_SetParent(Entity child, Entity parent)
     if (!Entity_IsValid(child) || !Entity_IsValid(parent)) return;
     if (child.id == parent.id) return;
 
-    // If the parent is valid, remove the child from its previous parent
-    if (!Entity_IsValid(parent))
+    // Prevent cycles by ensuring parent is not a descendant of child
+    uint32_t walk = parent.id;
+    while (walk != ENTITY_NONE && walk < MAX_ENTITIES)
     {
-        Entity_RemoveParent(child);
-        return;
+        if (walk == child.id)
+            return;
+        walk = child.scene->transforms[walk].parent_id;
     }
 
     Transform* child_t = &child.scene->transforms[child.id];
@@ -275,9 +277,19 @@ void Entity_AddModel(Entity parent, Model* model)
         char child_name[MAX_NAME_LENGTH];
         
         if (model->nodes[i].is_skinned)
+        {
+            if (!model->nodes[i].skinned_mesh)
+                continue;
+
             snprintf(child_name, MAX_NAME_LENGTH, "%s", model->nodes[i].skinned_mesh->name);
+        }
         else
+        {
+            if (!model->nodes[i].mesh)
+                continue;
+
             snprintf(child_name, MAX_NAME_LENGTH, "%s", model->nodes[i].mesh->name);
+        }
 
         Entity child = Entity_Create(parent.scene, child_name);
 
@@ -439,12 +451,12 @@ static uint32_t SearchHierarchyForName(Scene* scene, uint32_t current_id, const 
 // Searches through an entities children to find one with a matching name
 Entity Entity_FindChildByName(Entity entity, const char* name)
 {
-    if (!Entity_IsValid(entity))
+    if (!Entity_IsValid(entity) || !name)
         return (Entity){ENTITY_NONE, NULL};
 
     uint32_t found_id = SearchHierarchyForName(entity.scene, entity.id, name);
 
-    if (found_id != 0)
+    if (found_id != ENTITY_NONE)
         return (Entity){found_id, entity.scene};
 
     return (Entity){ENTITY_NONE, NULL};
@@ -1018,7 +1030,7 @@ void Entity_AddColliderBoxAuto(Entity entity)
     {
         AABB bounds = r->mesh->local_bounds;
 
-        // Calculate the extents (Half-Size) from the local bounds
+        // Calculate the extents (full size) from the local bounds
         Vector3 extents = {
             (bounds.max.x - bounds.min.x),
             (bounds.max.y - bounds.min.y),
@@ -1550,7 +1562,7 @@ void Entity_BindScript(Entity entity, ScriptInstance new_script)
 // Sets a scripts active state
 void Script_SetActive(Entity entity, void* instance_data, bool active)
 {
-    if (!entity.scene) return;
+    if (!Entity_IsValid(entity)) return;
 
     if (!(entity.scene->component_masks[entity.id] & COMPONENT_SCRIPT)) return;
 
@@ -1574,7 +1586,7 @@ void Script_SetActive(Entity entity, void* instance_data, bool active)
 // Returns whether a specific script instance is active or not
 bool Script_IsActive(Entity entity, void* instance_data)
 {
-    if (!entity.scene) return false;
+    if (!Entity_IsValid(entity)) return false;
 
     if (!(entity.scene->component_masks[entity.id] & COMPONENT_SCRIPT)) return false;
 
@@ -1609,7 +1621,7 @@ bool Script_IsActive(Entity entity, void* instance_data)
 // Returns the name of an entity
 const char* Entity_GetName(Entity entity)
 {
-    if (!entity.scene)
+    if (!Entity_IsValid(entity))
         return NULL;
 
     return entity.scene->names[entity.id].name;

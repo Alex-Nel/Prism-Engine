@@ -343,6 +343,16 @@ void Physics_ShutdownWorld(PhysicsWorldHandle world)
                     free(bodyW->mesh_data_array);
                     bodyW->mesh_data_array = NULL;
                 }
+                if (bodyW->mesh_vertices)
+                {
+                    free(bodyW->mesh_vertices);
+                    bodyW->mesh_vertices = NULL;
+                }
+                if (bodyW->mesh_indices)
+                {
+                    free(bodyW->mesh_indices);
+                    bodyW->mesh_indices = NULL;
+                }
                 if (bodyW->convex_hull)
                 {
                     b3DestroyHull(bodyW->convex_hull);
@@ -431,7 +441,7 @@ PhysicsBodyHandle Physics_CreateSphereCollider(PhysicsWorldHandle world, uint32_
 // Creates a mesh collider with the specified vertices and indices
 PhysicsBodyHandle Physics_CreateMeshCollider(PhysicsWorldHandle world, uint32_t entity_id, Vector3 position, const void* vertices, int vertex_stride, int vertex_count, const uint32_t* indices, int index_count, bool is_trigger)
 {
-    if (!world || !vertices || !indices || vertex_count <= 0 || index_count <= 0)
+    if (!world || !vertices || !indices || vertex_stride <= 0 || vertex_count <= 0 || index_count <= 0)
         return NULL;
     
     B3PhysicsWorld* worldW = (B3PhysicsWorld*)world;
@@ -487,20 +497,36 @@ PhysicsBodyHandle Physics_CreateMeshCollider(PhysicsWorldHandle world, uint32_t 
         b3Vec3* chunk_vertices = (b3Vec3*)malloc(sizeof(b3Vec3) * num_chunk_indices);
         int32_t* chunk_indices = (int32_t*)malloc(sizeof(int32_t) * num_chunk_indices);
 
+        if (!chunk_vertices || !chunk_indices)
+        {
+            free(chunk_vertices);
+            free(chunk_indices);
+            continue;
+        }
+
+        bool valid_chunk = true;
         for (int i = 0; i < num_chunk_indices; i++)
         {
             int32_t original_index = temp_indices[tri_start * 3 + i];
+            if (original_index < 0 || original_index >= vertex_count)
+            {
+                valid_chunk = false;
+                break;
+            }
             chunk_vertices[i] = temp_vertices[original_index];
             chunk_indices[i] = i; 
         }
 
-        b3MeshDef meshDef = {0};
-        meshDef.vertices = chunk_vertices;
-        meshDef.vertexCount = num_chunk_indices;
-        meshDef.indices = chunk_indices; 
-        meshDef.triangleCount = tris_in_chunk;
-
-        wrapper->mesh_data_array[c] = b3CreateMesh(&meshDef, NULL, 0);
+        if (valid_chunk)
+        {
+            b3MeshDef meshDef = {0};
+            meshDef.vertices = chunk_vertices;
+            meshDef.vertexCount = num_chunk_indices;
+            meshDef.indices = chunk_indices; 
+            meshDef.triangleCount = tris_in_chunk;
+            
+            wrapper->mesh_data_array[c] = b3CreateMesh(&meshDef, NULL, 0);
+        }
 
         free(chunk_vertices);
         free(chunk_indices);
@@ -520,7 +546,7 @@ PhysicsBodyHandle Physics_CreateMeshCollider(PhysicsWorldHandle world, uint32_t 
 // Creates a convex mesh collider with the specified vertices and indices
 PhysicsBodyHandle Physics_CreateConvexCollider(PhysicsWorldHandle world, uint32_t entity_id, Vector3 position, const void* vertices, int vertex_stride, int vertex_count, bool is_trigger)
 {
-    if (!world || !vertices || vertex_count <= 0)
+    if (!world || !vertices || vertex_stride <= 0 || vertex_count <= 0)
         return NULL;
     
     B3PhysicsWorld* worldW = (B3PhysicsWorld*)world;
@@ -800,8 +826,8 @@ void Physics_SetBodyScale(PhysicsBodyHandle body, Vector3 scale)
             b3ShapeDef shapeDef = b3DefaultShapeDef();
             shapeDef.density = 1.0f;
             shapeDef.isSensor = is_sensor;
-            shapeDef.enableSensorEvents = is_sensor;
-            shapeDef.enableContactEvents = true;
+            shapeDef.enableSensorEvents = true;
+            shapeDef.enableContactEvents = !is_sensor;
             shapeDef.filter = filter;
             shapeDef.userData = user_data;
 

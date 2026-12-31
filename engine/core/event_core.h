@@ -52,7 +52,7 @@ typedef enum MouseButton
 } MouseButton;
 
 
-// Structure for event types
+/// Types of platform, window, and input events.
 typedef enum EventType
 {
     EVENT_NONE = 0,
@@ -79,7 +79,7 @@ typedef enum EventType
 
 
 
-// Structure for events
+/// Tagged union representing a single window or input event.
 typedef struct Event
 {
     EventType type;
@@ -105,4 +105,5 @@ typedef struct Event
 } Event;
 
 
-#endif
+
+#endif // CORE_EVENT_H

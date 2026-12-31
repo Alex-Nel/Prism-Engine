@@ -7,55 +7,69 @@
 
 
 
-// The CPU container for raw pixel data
+
+/// CPU container for 8-bit raw pixel data.
 typedef struct ImageData
 {
     unsigned char* pixels;
     int width;
     int height;
-    int channels; // 3 for RGB (JPG), 4 for RGBA (PNG)
+    int channels; ///< Number of channels per pixel (load functions always output 4 = RGBA).
 } ImageData;
 
 
 
-// Loads an image from disk into CPU RAM
+/// Loads an image file into CPU RAM, forced to 4-channel RGBA.
+/// @param inverted If true, flips the image vertically on load.
+/// @return Decoded image (`pixels` is NULL on failure); caller must release with `Image_Free`.
+/// @note Mutates global `stb_image` vertical-flip state (not thread-safe).
 ImageData Image_Load(const char* filepath, bool inverted);
 
-// Loads an image from a raw memory buffer (for embedded textures)
+/// Decodes an image from a memory buffer into CPU RAM, forced to 4-channel RGBA.
+/// @param inverted If true, flips the image vertically on load.
+/// @return Decoded image (`pixels` is NULL on failure); caller must release with `Image_Free`.
+/// @note Mutates global `stb_image` vertical-flip state (not thread-safe).
 ImageData Image_LoadFromMemory(const unsigned char* buffer, int length, bool inverted);
 
-// Rotates an image 90 degrees counter clock wise
+/// Rotates an image's pixel buffer 90 degrees clockwise in place, swapping `width` and `height`.
+/// No-op if `img` or `img->pixels` is NULL, dimensions/channels are non-positive, or allocation fails.
 void Image_Rotate90CW(ImageData* img);
 
-// Frees the CPU RAM
+/// Frees the pixel buffer and sets `data->pixels` to NULL (leaves dimensions unchanged).
 void Image_Free(ImageData* data);
 
 
 
 
 
-// The CPU container for float (HDR) pixel data
+/// CPU container for floating-point (HDR) raw pixel data.
 typedef struct ImageDataFloat
 {
     float* pixels;
     int width;
     int height;
-    int channels; 
+    int channels; ///< Number of channels per pixel (load functions always output 3 = RGB).
 } ImageDataFloat;
 
 
 
-// Loads an HDR image from disk into CPU RAM
+/// Loads an HDR image file into CPU RAM, forced to 3-channel RGB.
+/// @param inverted If true, flips the image vertically on load.
+/// @return Decoded image (`pixels` is NULL on failure); caller must release with `Image_FreeFloat`.
+/// @note Replaces NaN/Inf with 0 and clamps values above 10000.0; not thread-safe.
 ImageDataFloat Image_LoadFloat(const char* filepath, bool inverted);
 
-// Loads an HDR image from a raw memory buffer
+/// Decodes an HDR image from a memory buffer into CPU RAM, forced to 3-channel RGB.
+/// @param inverted If true, flips the image vertically on load.
+/// @return Decoded image (`pixels` is NULL on failure); caller must release with `Image_FreeFloat`.
+/// @note Replaces NaN/Inf with 0 and clamps values above 10000.0; not thread-safe.
 ImageDataFloat Image_LoadFloatFromMemory(const unsigned char* buffer, int length, bool inverted);
 
-// Frees the CPU RAM of an HDR image
+/// Frees the HDR pixel buffer and sets `data->pixels` to NULL (leaves dimensions unchanged).
 void Image_FreeFloat(ImageDataFloat* data);
 
 
 
 
 
-#endif
+#endif // CORE_IMAGE_H

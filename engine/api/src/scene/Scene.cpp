@@ -25,9 +25,10 @@ namespace Prism
 
     void Scene::Destroy() {
         if (m_RawScene) {
+            if (m_RawScene == GlobalActiveScene)
+                GlobalActiveScene = nullptr;
             ::Scene_Destroy(static_cast<::Scene*>(m_RawScene));
             m_RawScene = nullptr;
-            GlobalActiveScene = nullptr;
         }
     }
 
@@ -71,9 +72,10 @@ namespace Prism
 
     std::vector<Prism::Entity> Scene::GetAllEntities() {
         std::vector<Prism::Entity> results;
-        ::Entity c_results[MAX_ENTITIES];
-        uint32_t found_count = ::Scene_GetAllEntities(static_cast<::Scene*>(this->m_RawScene), c_results, MAX_ENTITIES);
+        std::vector<::Entity> c_results(MAX_ENTITIES);
+        uint32_t found_count = ::Scene_GetAllEntities(static_cast<::Scene*>(this->m_RawScene), c_results.data(), MAX_ENTITIES);
 
+        results.reserve(found_count);
         for (uint32_t i = 0; i < found_count; i++)
             results.push_back(Prism::Entity(c_results[i].id, c_results[i].scene));
 
@@ -82,9 +84,10 @@ namespace Prism
 
     std::vector<Prism::Entity> Scene::GetEntitiesWithTag(const std::string& tag) {
         std::vector<Prism::Entity> results;
-        ::Entity c_results[MAX_ENTITIES];
-        uint32_t found_count = ::Scene_GetEntitiesWithTag(static_cast<::Scene*>(this->m_RawScene), tag.c_str(), c_results, MAX_ENTITIES);
+        std::vector<::Entity> c_results(MAX_ENTITIES);
+        uint32_t found_count = ::Scene_GetEntitiesWithTag(static_cast<::Scene*>(this->m_RawScene), tag.c_str(), c_results.data(), MAX_ENTITIES);
 
+        results.reserve(found_count);
         for (uint32_t i = 0; i < found_count; i++)
             results.push_back(Prism::Entity(c_results[i].id, c_results[i].scene));
 
@@ -109,8 +112,10 @@ namespace Prism
     void Scene::SetEnvironmentMap(Prism::EnvironmentMap env_map) {
         ::EnvironmentMap* c_env = static_cast<::EnvironmentMap*>(env_map.GetRaw());
 
-        if (!c_env)
+        if (!c_env) {
             Debug_Error("Failed to set environment map");
+            return;
+        }
 
         ::Scene_SetEnvironmentMap(static_cast<::Scene*>(m_RawScene), c_env);
     }
@@ -165,6 +170,7 @@ namespace Prism
         };
 
         bool hit = ::Scene_Raycast(static_cast<::Scene*>(m_RawScene), c_ray, maxDistance, &raw_hit, static_cast<::CollisionMask>(collisionMask), hit_triggers);
+        outHit.hit = hit;
         
         if (hit)
         {
@@ -178,25 +184,28 @@ namespace Prism
     }
 
     int Scene::RaycastAll(const Ray ray, float maxDistance, RaycastHit* outHits, int maxHits, bool hit_triggers, CollisionMask collisionMask) {
+        if (!outHits || maxHits <= 0)
+            return 0;
+
         // Create a temporary array for the backend
-        ::RaycastHit* raw_hits = new ::RaycastHit[maxHits];
+        std::vector<::RaycastHit> raw_hits(static_cast<size_t>(maxHits));
         ::Ray c_ray = {
             {ray.origin.x, ray.origin.y, ray.origin.z},
             {ray.direction.x, ray.direction.y, ray.direction.z}
         };
         
-        int hit_count = ::Scene_RaycastAll(static_cast<::Scene*>(m_RawScene), c_ray, maxDistance, raw_hits, maxHits, static_cast<::CollisionMask>(collisionMask), hit_triggers);
+        int hit_count = ::Scene_RaycastAll(static_cast<::Scene*>(m_RawScene), c_ray, maxDistance, raw_hits.data(), maxHits, static_cast<::CollisionMask>(collisionMask), hit_triggers);
         
         // Map the results back to the user's array
         for (int i = 0; i < hit_count; i++)
         {
+            outHits[i].hit = true;
             outHits[i].point = Vector3(raw_hits[i].point.x, raw_hits[i].point.y, raw_hits[i].point.z);
             outHits[i].normal = Vector3(raw_hits[i].normal.x, raw_hits[i].normal.y, raw_hits[i].normal.z);
             outHits[i].distance = raw_hits[i].distance;
             outHits[i].entity = Entity(raw_hits[i].entity_id, m_RawScene);
         }
         
-        delete[] raw_hits;
         return hit_count;
     }
 }

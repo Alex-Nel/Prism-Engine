@@ -14,15 +14,14 @@ struct cJSON;
 
 namespace Prism
 {
-    // --- Class for the script registory ---
-
+    /// Maps serialized script class names to factory functions for deserializing `Behavior` scripts.
     class PRISM_API ScriptRegistry
     {
     public:
-        // Returns a Behavior* so it can be deserialized
         using Instantiator = std::function<Behavior*(Prism::Entity)>;
         static inline std::unordered_map<std::string, Instantiator> Factory;
 
+        /// Registers behavior type `T` under `className` so it can be spawned during scene loading.
         template<typename T>
         static void Register(const std::string& className)
         {
@@ -33,9 +32,10 @@ namespace Prism
             };
         }
 
-        // Spawns the script AND loads its variables from the JSON
+        /// Spawns the script registered under `className` onto `e` and deserializes `json_data` (logs a warning if unregistered).
         static void SpawnFromJSON(Prism::Entity e, const std::string& className, struct cJSON* json_data);
 
+        /// Removes all registered script factory entries.
         static void Clear();
     };
 }

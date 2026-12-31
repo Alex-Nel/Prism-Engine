@@ -1013,6 +1013,9 @@ bool UI_SliderInt(int min, int* val, int max, int step)
 // Draws an optionally interactive progress bar
 bool UI_ProgressBar(uint32_t* value, uint32_t max, bool modifiable)
 {
+    if (!value)
+        return false;
+
     ImVec2_c size = UI_ItemBegin();
     bool changed = false;
 
@@ -1120,6 +1123,9 @@ void UI_PropertyFloat(const char* name, float min, float* val, float max, float 
 // Draws a color picker with the output pointer
 bool UI_ColorPicker(Color* color)
 {
+    if (!color)
+        return false;
+    
     float rgba[4] = { color->r, color->g, color->b, color->a };
 
     UI_ItemBegin();

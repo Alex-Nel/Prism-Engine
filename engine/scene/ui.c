@@ -290,8 +290,8 @@ void UIText_SetText(Entity entity, const char* text)
 
     ui_text->text[0] = '\0';
     if (text)
-        snprintf(ui_text->text, 255, "%s", text);
-    ui_text->text[255] = '\0';
+        snprintf(ui_text->text, sizeof(ui_text->text), "%s", text);
+    ui_text->text[sizeof(ui_text->text) - 1] = '\0';
 }
 
 

@@ -12,7 +12,7 @@
 
 
 
-// Primary camera used to fit directional shadow cascades
+/// Primary camera parameters used to fit directional shadow cascades.
 typedef struct ShadowCascadeCamera
 {
     Vector3 position;
@@ -21,7 +21,7 @@ typedef struct ShadowCascadeCamera
     Vector3 up;
     float near_z;
     float far_z;
-    float fov;
+    float fov;       ///< Vertical field of view in radians.
     float aspect;
 } ShadowCascadeCamera;
 
@@ -29,7 +29,7 @@ typedef struct ShadowCascadeCamera
 
 
 
-// Backend-owned cascade matrices and split distances
+/// Output cascade matrices, texel sizes, and split distances.
 typedef struct ShadowCascadeResult
 {
     uint32_t cascade_count;
@@ -43,7 +43,10 @@ typedef struct ShadowCascadeResult
 
 
 
-// Fits directional cascades from a primary camera and light. Does nothing if light is NULL.
+/// Computes texel-snapped directional shadow matrices and split distances into `out` (no-op if `out` is NULL).
+/// Zeroes `out` and defaults `cascade_count = 1`, `cascade_blend_fraction = 0.12f` if `light` or `camera` is NULL.
+/// @param shadow_map_resolution Target shadow resolution; 0 uses `SHADOW_MAP_RESOLUTION_DEFAULT`.
+/// @note In CSM mode (`shadow_cascade_count > 1`), `camera->near_z <= 0.0001f` is clamped to `0.0001f`.
 void Render_ComputeDirectionalCascades(const DirectionalLightData* light, const ShadowCascadeCamera* camera, uint32_t shadow_map_resolution, ShadowCascadeResult* out);
 
 

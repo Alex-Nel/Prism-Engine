@@ -173,20 +173,19 @@ Matrix4* RenderFrame_CopyBones(RenderFrame* frame, const Matrix4* source_bones)
     if (chunk >= frame->bone_chunk_capacity)
     {
         uint32_t new_chunk_cap = frame->bone_chunk_capacity ? frame->bone_chunk_capacity * 2 : 4;
-        Matrix4** new_chunks = (Matrix4**)realloc(frame->bone_chunks, sizeof(Matrix4*) * new_chunk_cap);
+        const Matrix4** new_keys = (const Matrix4**)realloc(frame->bone_source_keys, sizeof(const Matrix4*) * new_chunk_cap * RENDER_FRAME_BONE_CHUNK_SIZE);
+        if (!new_keys)
+            return NULL;
+        frame->bone_source_keys = new_keys;
 
+        Matrix4** new_chunks = (Matrix4**)realloc(frame->bone_chunks, sizeof(Matrix4*) * new_chunk_cap);
         if (!new_chunks)
             return NULL;
         
         frame->bone_chunks = new_chunks;
         for (uint32_t i = frame->bone_chunk_capacity; i < new_chunk_cap; i++)
             frame->bone_chunks[i] = NULL;
-
-        const Matrix4** new_keys = (const Matrix4**)realloc(frame->bone_source_keys, sizeof(const Matrix4*) * new_chunk_cap * RENDER_FRAME_BONE_CHUNK_SIZE);
-        if (!new_keys)
-            return NULL;
         
-        frame->bone_source_keys = new_keys;
         frame->bone_chunk_capacity = new_chunk_cap;
     }
 

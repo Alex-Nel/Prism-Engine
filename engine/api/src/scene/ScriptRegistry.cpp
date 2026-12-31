@@ -45,6 +45,8 @@ extern "C"
     
     void Bridge_SpawnScript(::Entity raw_e, const char* class_name, struct cJSON* json_data)
     {
+        if (!class_name)
+            return;
         Prism::ScriptRegistry::SpawnFromJSON(Prism::Entity(raw_e.id, raw_e.scene), std::string(class_name), json_data);
     }
 }

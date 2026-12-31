@@ -3,7 +3,7 @@
 
 
 
-// Color structure (in RGBA format)
+/// RGBA color with floating-point channels.
 typedef struct Color
 {
     float r, g, b, a;

@@ -45,7 +45,7 @@ void Rigidbody_SetLinearVelocity(Entity entity, Vector3 velocity)
     RigidbodyComponent* rb = Entity_GetRigidbody(entity);
     ColliderComponent* col = Entity_GetCollider(entity);
 
-    if (rb)
+    if (rb && col && col->physics_handle)
     {
         Physics_SetLinearVelocity(col->physics_handle, velocity);
     }
@@ -83,10 +83,11 @@ void Rigidbody_MovePosition(Entity entity, Vector3 position)
 
         if (fixed_dt > 0.0f)
         {
+            Vector3 current_pos = Transform_GetGlobalPosition(t);
             Vector3 required_velocity = {
-                (position.x - t->local_position.x) / fixed_dt,
-                (position.y - t->local_position.y) / fixed_dt,
-                (position.z - t->local_position.z) / fixed_dt
+                (position.x - current_pos.x) / fixed_dt,
+                (position.y - current_pos.y) / fixed_dt,
+                (position.z - current_pos.z) / fixed_dt
             };
 
             // Push it using physics, it will collide naturally on the way
@@ -225,7 +226,7 @@ void Collider_SetBoxExtents(Entity entity, Vector3 new_extents)
 {
     ColliderComponent* c = Entity_GetCollider(entity);
 
-    if (!c) return;
+    if (!c || !c->physics_handle) return;
 
     if (c->type != COLLIDER_BOX)
     {
@@ -254,7 +255,7 @@ void Collider_SetSphereRadius(Entity entity, float new_radius)
 {
     ColliderComponent* c = Entity_GetCollider(entity);
 
-    if (!c) return;
+    if (!c || !c->physics_handle) return;
 
     if (c->type != COLLIDER_SPHERE)
     {
@@ -282,7 +283,8 @@ void Collider_SetSphereRadius(Entity entity, float new_radius)
 void Collider_SetMeshScale(Entity entity, Vector3 new_scale)
 {
     ColliderComponent* c = Entity_GetCollider(entity);
-    if (!c) return;
+
+    if (!c || !c->physics_handle) return;
 
     if (c->type != COLLIDER_MESH)
     {
@@ -318,6 +320,7 @@ void Collider_SetConvex(Entity entity, bool is_convex)
     // Safety checks
     if (c->type != COLLIDER_MESH) return;
     if (c->is_convex == is_convex) return; // No change needed
+    if (!c->mesh_ptr) return;
 
     // Destroy the old physics body
     if (c->physics_handle)
@@ -525,7 +528,7 @@ Ray Camera_ScreenPointToRay(CameraComponent* cam, Transform* cam_transform, floa
     Matrix4 proj = Camera_GetProjectionMatrix(cam);
     Matrix4 inv_proj = Matrix4Inverse(proj);
     Vector3 cam_pos = Transform_GetGlobalPosition(cam_transform);
-    Matrix4 view_matrix = Matrix4CreateView(cam_pos, cam_transform->local_rotation);
+    Matrix4 view_matrix = Matrix4CreateView(cam_pos, Transform_GetGlobalRotation(cam_transform));
     Matrix4 inv_view = Matrix4Inverse(view_matrix); // Restore Inverse View!
     
     // 4. Unproject Near Point
@@ -569,7 +572,7 @@ Vector2 Camera_WorldToScreenPoint(CameraComponent* cam, Transform* cam_transform
 
     // 1. Generate the exact View Matrix the renderer uses
     Vector3 cam_pos = Transform_GetGlobalPosition(cam_transform);
-    Matrix4 view_matrix = Matrix4CreateView(cam_pos, cam_transform->local_rotation);
+    Matrix4 view_matrix = Matrix4CreateView(cam_pos, Transform_GetGlobalRotation(cam_transform));
     
     // 2. Transform World to Eye Space
     Vector4 clip_space = {world_pos.x, world_pos.y, world_pos.z, 1.0f};

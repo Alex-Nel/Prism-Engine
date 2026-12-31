@@ -197,8 +197,8 @@ Vector3 Vector3Slerp(Vector3 start, Vector3 end, float t)
     // Clamp to avoid floating-point inaccuracies pushing cosTheta out of [-1, 1]
     cosTheta = fmaxf(-1.0f, fminf(cosTheta, 1.0f));
 
-    // If vectors are nearly parallel (collinear), fallback to Lerp to avoid division by zero
-    if (cosTheta > 0.9995f)
+    // If vectors are nearly collinear or antiparallel, fallback to Lerp to avoid division by zero
+    if (cosTheta > 0.9995f || cosTheta < -0.9995f)
         return Vector3Lerp(start, end, t);
 
     // Calculate the angle and its sine

@@ -4,9 +4,36 @@
 
 
 
+// Computes a mesh's local-space bounding radius from Vertex3D positions
+static float OpenGL_ComputeBoundingRadius(const Vertex3D* vertices, uint32_t vertex_count)
+{
+    if (!vertices || vertex_count == 0)
+        return 0.0f;
+
+    float max_dist_sq = 0.0f;
+    for (uint32_t i = 0; i < vertex_count; i++)
+    {
+        float x = vertices[i].position.x;
+        float y = vertices[i].position.y;
+        float z = vertices[i].position.z;
+        float dist_sq = (x * x) + (y * y) + (z * z);
+        if (dist_sq > max_dist_sq)
+            max_dist_sq = dist_sq;
+    }
+
+    return sqrtf(max_dist_sq);
+}
+
+
+
+
+
 // Uploads vertex and index data to the GPU and returns a handle
 static MeshHandle OpenGL_CreateStaticMesh(Renderer* r, const Vertex3D* vertices, uint32_t vertex_count, const uint32_t* indices,  uint32_t index_count)
 {
+    if (!r || !r->backend_internal_data || (vertex_count > 0 && !vertices) || (index_count > 0 && !indices))
+        return (MeshHandle){0};
+
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
 
     // Find an empty slot
@@ -31,21 +58,7 @@ static MeshHandle OpenGL_CreateStaticMesh(Renderer* r, const Vertex3D* vertices,
     mesh->max_indices = index_count;
     mesh->is_dynamic = false;
     mesh->is_skinned = false;
-
-    float max_dist_sq = 0.0f;
-    for (uint32_t i = 0; i < vertex_count; i++)
-    {
-        float x = vertices[i].position.x;
-        float y = vertices[i].position.y;
-        float z = vertices[i].position.z;
-        
-        float dist_sq = (x * x) + (y * y) + (z * z);
-        
-        if (dist_sq > max_dist_sq)
-            max_dist_sq = dist_sq;
-    }
-
-    mesh->bounding_radius = sqrt(max_dist_sq);
+    mesh->bounding_radius = OpenGL_ComputeBoundingRadius(vertices, vertex_count);
 
     // Generate OpenGL buffers
     glGenVertexArrays(1, &mesh->vao);
@@ -91,6 +104,9 @@ static MeshHandle OpenGL_CreateStaticMesh(Renderer* r, const Vertex3D* vertices,
 // Removes a mesh from the GPU
 void OpenGL_DestroyMesh(Renderer* r, MeshHandle mesh)
 {
+    if (!r || !r->backend_internal_data)
+        return;
+
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
 
     // Validate the handle to prevent segfaults
@@ -261,6 +277,9 @@ static TextureHandle OpenGL_CreateTextureHDR(Renderer* r, const float* pixels, u
 // Removes a texture from the GPU
 void OpenGL_DestroyTexture(Renderer* r, TextureHandle texture)
 {
+    if (!r || !r->backend_internal_data)
+        return;
+
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
 
     // Validate the handle to prevent segfaults
@@ -698,11 +717,11 @@ ShaderHandle OpenGL_CreateShader(Renderer* r, const RenderShaderDesc* desc)
     glShaderSource(vs, 1, &vertex_source, vertex_length_ptr);
     glCompileShader(vs);
 
-    int success;
+    int vs_success = 0;
     char infoLog[512];
-    glGetShaderiv(vs, GL_COMPILE_STATUS, &success);
+    glGetShaderiv(vs, GL_COMPILE_STATUS, &vs_success);
     
-    if (!success)
+    if (!vs_success)
     {
         glGetShaderInfoLog(vs, 512, NULL, infoLog);
         OpenGL_LogError(internal, "ERROR: Vertex Shader Compilation Failed.\nInfo: %s\n", infoLog);
@@ -713,35 +732,46 @@ ShaderHandle OpenGL_CreateShader(Renderer* r, const RenderShaderDesc* desc)
     glShaderSource(fs, 1, &fragment_source, fragment_length_ptr);
     glCompileShader(fs);
 
-    glGetShaderiv(fs, GL_COMPILE_STATUS, &success);
-    if (!success)
+    int fs_success = 0;
+    glGetShaderiv(fs, GL_COMPILE_STATUS, &fs_success);
+    if (!fs_success)
     {
         glGetShaderInfoLog(fs, 512, NULL, infoLog);
         OpenGL_LogError(internal, "ERROR: Fragment Shader Compilation Failed.\nInfo: %s\n", infoLog);
     }
 
+    if (!vs_success || !fs_success)
+    {
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        return (ShaderHandle){0};
+    }
+
     // Create complete shader
+    GLuint program = glCreateProgram();
+    glAttachShader(program, vs);
+    glAttachShader(program, fs);
+    glLinkProgram(program);
+
+    int link_success = 0;
+    glGetProgramiv(program, GL_LINK_STATUS, &link_success);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+
+    if (!link_success)
+    {
+        glGetProgramInfoLog(program, 512, NULL, infoLog);
+        OpenGL_LogError(internal, "ERROR: Shader Program Linking Failed.\nInfo: %s\n", infoLog);
+        glDeleteProgram(program);
+        return (ShaderHandle){0};
+    }
+
+    OpenGL_BindShaderSlots(program);
+
     GLShader* shader = &internal->shader_pool[id];
     memset(shader, 0, sizeof(*shader));
     shader->active = true;
-    shader->program = glCreateProgram();
-    glAttachShader(shader->program, vs);
-    glAttachShader(shader->program, fs);
-    glLinkProgram(shader->program);
-
-    glGetProgramiv(shader->program, GL_LINK_STATUS, &success);
-    if (!success)
-    {
-        glGetProgramInfoLog(shader->program, 512, NULL, infoLog);
-        OpenGL_LogError(internal, "ERROR: Shader Program Linking Failed.\nInfo: %s\n", infoLog);
-    }
-    else
-    {
-        OpenGL_BindShaderSlots(shader->program);
-    }
-
-    glDeleteShader(vs);
-    glDeleteShader(fs);
+    shader->program = program;
 
     return (ShaderHandle){id};
 }
@@ -942,6 +972,9 @@ ShaderHandle OpenGL_CompileInternalShader(OpenGL_Backend* internal, const char* 
 // Removes a shader from the GPU
 void OpenGL_DestroyShader(Renderer* r, ShaderHandle shader)
 {
+    if (!r || !r->backend_internal_data)
+        return;
+
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
 
     // Validate the handle to prevent segfaults
@@ -1040,6 +1073,9 @@ void OpenGL_UpdateMaterial(Renderer* r, MaterialHandle handle, const RenderMater
 // Destroys a material from OpenGL
 void OpenGL_DestroyMaterial(Renderer* r, MaterialHandle handle)
 {
+    if (!r || !r->backend_internal_data)
+        return;
+
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
     if (handle.id == 0 || handle.id >= MAX_RESOURCES)
         return;
@@ -1059,6 +1095,9 @@ void OpenGL_DestroyMaterial(Renderer* r, MaterialHandle handle)
 // Creates a CubeMap texture. Returns a texture handle
 static TextureHandle OpenGL_CreateCubemap(Renderer* r, const uint8_t* right, const uint8_t* left, const uint8_t* top, const uint8_t* bottom, const uint8_t* front, const uint8_t* back, uint32_t width, uint32_t height, uint32_t channels)
 {
+    if (!r || !r->backend_internal_data || width == 0 || height == 0 || channels == 0)
+        return (TextureHandle){0};
+
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
     
     // Find free texture slot in pool
@@ -1078,8 +1117,6 @@ static TextureHandle OpenGL_CreateCubemap(Renderer* r, const uint8_t* right, con
     glGenTextures(1, &gl_tex);
     glBindTexture(GL_TEXTURE_CUBE_MAP, gl_tex);
 
-    const uint8_t* faces[6] = { right, left, top, bottom, front, back };
-    
     
     // Determine color format based on channels
     GLenum format = GL_RGBA;
@@ -1100,10 +1137,12 @@ static TextureHandle OpenGL_CreateCubemap(Renderer* r, const uint8_t* right, con
     // Fix for the top being rotated CCW
     if (top)
     {
-        uint8_t* rotated_top = OpenGL_RotatePixels90CCW(top, width, height, channels);
-        glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_Y, 0, internal_format, width, height, 0, format, GL_UNSIGNED_BYTE, rotated_top);
-
-        free(rotated_top);
+        uint8_t* rotated_top = OpenGL_RotatePixels90CCW(top, (int)width, (int)height, (int)channels);
+        if (rotated_top)
+        {
+            glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_Y, 0, internal_format, width, height, 0, format, GL_UNSIGNED_BYTE, rotated_top);
+            free(rotated_top);
+        }
     }
 
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -1132,6 +1171,9 @@ static TextureHandle OpenGL_CreateCubemap(Renderer* r, const uint8_t* right, con
 // Uploads vertex and index data to the GPU and returns a handle
 static MeshHandle OpenGL_CreateSkinnedMesh(Renderer* r, const Vertex3DSkinned* vertices, uint32_t vertex_count, const uint32_t* indices,  uint32_t index_count)
 {
+    if (!r || !r->backend_internal_data || (vertex_count > 0 && !vertices) || (index_count > 0 && !indices))
+        return (MeshHandle){0};
+
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
 
     // Find an empty slot
@@ -1170,7 +1212,7 @@ static MeshHandle OpenGL_CreateSkinnedMesh(Renderer* r, const Vertex3DSkinned* v
             max_dist_sq = dist_sq;
     }
 
-    mesh->bounding_radius = sqrt(max_dist_sq);
+    mesh->bounding_radius = sqrtf(max_dist_sq);
 
     // Generate OpenGL buffers
     glGenVertexArrays(1, &mesh->vao);
@@ -1223,6 +1265,9 @@ static MeshHandle OpenGL_CreateSkinnedMesh(Renderer* r, const Vertex3DSkinned* v
 // Creates a dynamic mesh. Returns a mesh handle
 static MeshHandle OpenGL_CreateDynamicMesh(Renderer* r, uint32_t max_vertices, uint32_t max_indices)
 {
+    if (!r || !r->backend_internal_data)
+        return (MeshHandle){0};
+
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
 
     // Find an empty slot
@@ -1309,6 +1354,7 @@ static void OpenGL_UpdateDynamicMesh(Renderer* r, MeshHandle handle, Vertex3D* v
         return;
 
     mesh->index_count = index_count;
+    mesh->bounding_radius = OpenGL_ComputeBoundingRadius(vertices, vertex_count);
 
     // Overwrite the buffers
     glBindVertexArray(mesh->vao);
@@ -1368,6 +1414,7 @@ static void OpenGL_UpdateStaticMesh(Renderer* r, MeshHandle handle, Vertex3D* ve
     mesh->index_count = index_count;
     mesh->max_vertices = vertex_count;
     mesh->max_indices = index_count;
+    mesh->bounding_radius = OpenGL_ComputeBoundingRadius(vertices, vertex_count);
 
     // Overwrite the buffers
     glBindVertexArray(mesh->vao);
@@ -1524,10 +1571,12 @@ TextureHandle OpenGL_CreateTexture(Renderer* r, const RenderTextureDesc* desc)
 // Rotates an images pixels by 90 degrees CW
 uint8_t* OpenGL_RotatePixels90CW(const uint8_t* src, int w, int h, int c)
 {
-    if (!src)
+    if (!src || w <= 0 || h <= 0 || c <= 0)
         return NULL;
 
-    uint8_t* dest = (uint8_t*)malloc(w * h * c);
+    uint8_t* dest = (uint8_t*)malloc((size_t)w * (size_t)h * (size_t)c);
+    if (!dest)
+        return NULL;
 
     for (int y = 0; y < h; y++)
     {
@@ -1560,10 +1609,10 @@ uint8_t* OpenGL_RotatePixels90CW(const uint8_t* src, int w, int h, int c)
 // Rotates an image's pixels by 90 degrees CCW
 uint8_t* OpenGL_RotatePixels90CCW(const uint8_t* src, int w, int h, int c)
 {
-    if (!src)
+    if (!src || w <= 0 || h <= 0 || c <= 0)
         return NULL;
 
-    uint8_t* dest = (uint8_t*)malloc(w * h * c);
+    uint8_t* dest = (uint8_t*)malloc((size_t)w * (size_t)h * (size_t)c);
     if (!dest)
         return NULL; // Good practice to check for allocation failure
 
@@ -1707,6 +1756,9 @@ RenderTargetHandle OpenGL_CreateRenderTarget(Renderer* r, uint32_t width, uint32
 // Resizes a render target's attachments. Does nothing if the size is unchanged
 void OpenGL_ResizeRenderTarget(Renderer* r, RenderTargetHandle target, uint32_t width, uint32_t height)
 {
+    if (!r || !r->backend_internal_data)
+        return;
+
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
     GLRenderTarget* rt = OpenGL_GetRenderTarget(internal, target);
 
@@ -1728,6 +1780,9 @@ void OpenGL_ResizeRenderTarget(Renderer* r, RenderTargetHandle target, uint32_t 
 // Removes a render target from the GPU
 void OpenGL_DestroyRenderTarget(Renderer* r, RenderTargetHandle target)
 {
+    if (!r || !r->backend_internal_data)
+        return;
+
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
     GLRenderTarget* rt = OpenGL_GetRenderTarget(internal, target);
 

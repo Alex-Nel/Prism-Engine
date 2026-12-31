@@ -88,7 +88,7 @@ void Scene_Clear(Scene* scene)
         if (scene->component_masks[i] & COMPONENT_TEXT_RENDERER)
             TextRenderer_ReleaseResources(e);
 
-        if (!scene->is_active_in_hierarchy[i])
+        if (scene->component_masks[i] == COMPONENT_NONE)
             continue;
 
         // Free any custom script memory
@@ -98,7 +98,7 @@ void Scene_Clear(Scene* scene)
 
             for (uint32_t s = 0; s < sc->count; s++)
             {
-                if (sc->instances[s].OnDestroy)
+                if (sc->instances[s].has_started && sc->instances[s].OnDestroy)
                 {
                     sc->instances[s].OnDestroy(e, sc->instances[s].instance_data);
                 }
@@ -109,6 +109,7 @@ void Scene_Clear(Scene* scene)
 
         // Remove all ECS data
         scene->component_masks[i] = 0;
+        scene->is_active_self[i] = false;
         scene->is_active_in_hierarchy[i] = false;
         
         // Reset all entity names    
@@ -437,6 +438,9 @@ void Scene_FixedUpdate(Scene* scene)
 // Runs the OnUpdate function for all scripts in a scene
 void Scene_UpdateScripts(Scene* scene)
 {
+    if (!scene)
+        return;
+
     // Execute any custom scripts
     for (uint32_t i = 0; i < MAX_ENTITIES; i++)
     {
@@ -496,6 +500,9 @@ void Scene_UpdateScripts(Scene* scene)
 // Runs the OnFixedUpdate function for all scripts in a scene
 void Scene_FixedUpdateScripts(Scene* scene)
 {
+    if (!scene)
+        return;
+
     // Execute Fixed Updates in scripts
     for (uint32_t i = 0; i < MAX_ENTITIES; i++)
     {
@@ -553,6 +560,9 @@ void Scene_FixedUpdateScripts(Scene* scene)
 // Updates and synchronizes all audio components
 void Scene_UpdateAudio(Scene* scene)
 {
+    if (!scene)
+        return;
+
     // Update the main audio listener
     uint32_t listener_mask = COMPONENT_TRANSFORM | COMPONENT_AUDIO_LISTENER;
 
@@ -617,6 +627,9 @@ void Scene_UpdateAudio(Scene* scene)
 // Runs every frame to recalculate the 3D ribbon for all line renderers
 void Scene_UpdateLineRenderers(Scene* scene, const Vector3* view_position)
 {
+    if (!scene)
+        return;
+
     // Get the camera position
     Vector3 cam_pos;
     if (view_position)
@@ -939,6 +952,9 @@ static void UpdateTransformTree(Scene* scene, uint32_t entity_id, Matrix4* paren
 // Updates all animators in a scene
 void Scene_UpdateAnimators(Scene* scene)
 {
+    if (!scene)
+        return;
+
     uint32_t required_mask = COMPONENT_TRANSFORM | COMPONENT_ANIMATOR;
     float delta_time = Time_DeltaTime();
 
@@ -1028,6 +1044,9 @@ void Scene_UpdateSkinnedMeshBounds(Scene* scene)
 // Updates all bone attachments in a scene
 void Scene_UpdateBoneAttachments(Scene* scene)
 {
+    if (!scene)
+        return;
+
     uint32_t required_mask = COMPONENT_TRANSFORM | COMPONENT_BONE_ATTACHMENT;
 
     for (uint32_t i = 0; i < MAX_ENTITIES; i++)
@@ -1045,7 +1064,7 @@ void Scene_UpdateBoneAttachments(Scene* scene)
         Transform* t = &scene->transforms[i];
 
         uint32_t parent_id = t->parent_id;
-        if (parent_id == ENTITY_NONE)
+        if (parent_id == ENTITY_NONE || parent_id >= MAX_ENTITIES)
             continue;
         
         if (!(scene->component_masks[parent_id] & COMPONENT_ANIMATOR))
@@ -1054,6 +1073,11 @@ void Scene_UpdateBoneAttachments(Scene* scene)
         // Get the Animator and Skeleton
         AnimatorComponent* parent_anim = &scene->animators[parent_id];
         Skeleton* skel = parent_anim->skeleton;
+
+        if (!skel || !parent_anim->final_bone_matrices)
+            continue;
+        if (attachment->target_bone_index < 0 || (uint32_t)attachment->target_bone_index >= skel->bone_count || (uint32_t)attachment->target_bone_index >= MAX_BONES)
+            continue;
         
         // Fetch the bone matrix
         Matrix4 gpu_bone_mat = parent_anim->final_bone_matrices[attachment->target_bone_index];        
@@ -1114,6 +1138,9 @@ void Scene_UpdateTransforms(Scene* scene)
 // Pushes manual transform transform changes to the physics engine before simulation
 void Scene_SyncPhysicsPreSim(Scene* scene)
 {
+    if (!scene)
+        return;
+
     for (uint32_t i = 0; i < MAX_ENTITIES; i++)
     {
         if (!scene->is_active_in_hierarchy[i])
@@ -1156,7 +1183,7 @@ void Scene_SyncPhysicsPreSim(Scene* scene)
 // Steps the physics engine and dispatches collision events
 void Scene_StepPhysicsAndCollisions(Scene* scene)
 {
-    if (!scene->physics_world)
+    if (!scene || !scene->physics_world)
         return;
 
     float fixed_dt = Time_FixedDeltaTime();
@@ -1170,6 +1197,9 @@ void Scene_StepPhysicsAndCollisions(Scene* scene)
     {
         uint32_t idA = events[i].entity_a;
         uint32_t idB = events[i].entity_b;
+
+        if (idA >= MAX_ENTITIES || idB >= MAX_ENTITIES)
+            continue;
 
         ColliderComponent* colA = &scene->colliders[idA];
         ColliderComponent* colB = &scene->colliders[idB];
@@ -1228,8 +1258,8 @@ void Scene_StepPhysicsAndCollisions(Scene* scene)
         {
             uint32_t other_id = c->touching_entities[j];
             
-            // Self-Cleaning: If the other entity was destroyed without firing an EXIT event, clean it up silently!
-            if (!(scene->component_masks[other_id] & COMPONENT_COLLIDER) || !scene->colliders[other_id].is_active)
+            // Self-Cleaning: If the other entity was destroyed without firing an EXIT event, clean it up silently
+            if (other_id >= MAX_ENTITIES || !(scene->component_masks[other_id] & COMPONENT_COLLIDER) || !scene->colliders[other_id].is_active)
             {
                 c->touching_entities[j] = c->touching_entities[c->touching_count - 1];
                 c->touching_count--;
@@ -1250,6 +1280,9 @@ void Scene_StepPhysicsAndCollisions(Scene* scene)
 // Pulls transform changes back from the physics engine
 void Scene_SyncPhysicsPostSim(Scene* scene)
 {
+    if (!scene)
+        return;
+
     for (uint32_t i = 0; i < MAX_ENTITIES; i++)
     {
         if (!scene->is_active_in_hierarchy[i]) continue;
@@ -1374,6 +1407,9 @@ uint32_t Scene_GetActiveEntityCount(Scene* scene)
 // Returns an array of all entities in a scene
 uint32_t Scene_GetAllEntities(Scene* scene, Entity* out_array, uint32_t max_results)
 {
+    if (!scene || !out_array || max_results == 0)
+        return 0;
+    
     uint32_t count = 0;
 
     for (uint32_t i = 0; i < MAX_ENTITIES; i++)

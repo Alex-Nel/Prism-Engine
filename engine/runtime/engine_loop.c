@@ -7,6 +7,9 @@
 // Sets the custom callback function
 void Engine_SetPreUpdateCallback(PrismEngine* engine, EngineUpdateCallback callback)
 {
+    if (!engine)
+        return;
+
     engine->modal.pre_update_callback = callback;
 }
 
@@ -17,6 +20,9 @@ void Engine_SetPreUpdateCallback(PrismEngine* engine, EngineUpdateCallback callb
 // Sets a custom function for the modal loop
 void Engine_SetModalCallback(PrismEngine* engine, EngineModalCallback callback, void* userdata)
 {
+    if (!engine)
+        return;
+
     engine->modal.callback = callback;
     engine->modal.userdata = userdata;
 }
@@ -28,6 +34,9 @@ void Engine_SetModalCallback(PrismEngine* engine, EngineModalCallback callback, 
 // Toggles physics and script execution
 void Engine_SetSimulationMode(PrismEngine* engine, bool is_simulating)
 {
+    if (!engine)
+        return;
+
     engine->is_simulating = is_simulating;
 }
 
@@ -81,11 +90,15 @@ static void Engine_AdvanceSceneState(PrismEngine* engine, bool update_text_input
     {
         float fixed_dt = Time_FixedDeltaTime();
 
-        while (engine->accumulator >= fixed_dt)
+        if (fixed_dt > 0.0f)
         {
-            Scene_FixedUpdate(engine->active_scene);
-            engine->accumulator -= fixed_dt;
+            while (engine->accumulator >= fixed_dt)
+            {
+                Scene_FixedUpdate(engine->active_scene);
+                engine->accumulator -= fixed_dt;
+            }
         }
+
     }
     else
     {
@@ -212,7 +225,7 @@ void Engine_ProcessEvent(PrismEngine* engine, Event* e)
 // Updates the engines state
 void Engine_Update(PrismEngine* engine)
 {
-    if (!engine->active_scene)
+    if (!engine || !engine->active_scene)
         return;
 
     Time_Tick();
@@ -262,7 +275,7 @@ void Engine_Update(PrismEngine* engine)
 // Renders everything in a scene including overlays and UI
 void Engine_Render(PrismEngine* engine)
 {
-    if (!engine->active_scene)
+    if (!engine || !engine->active_scene)
         return;
 
     // Reclaim completed slots before attempting to build another bounded snapshot
@@ -302,7 +315,7 @@ void Engine_Render(PrismEngine* engine)
 // Runs the engine, updates and renders the scene
 void Engine_Run(PrismEngine* engine)
 {
-    if (!engine->active_scene)
+    if (!engine || !engine->active_scene)
     {
         Log_Error("Cannot run engine without an active scene");
         return;

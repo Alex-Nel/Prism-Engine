@@ -44,7 +44,7 @@ namespace Prism
     void Material::SetShininess(float shininess) {
         if (m_Handle != nullptr) {
             ::Material* raw_mat = static_cast<::Material*>(m_Handle);
-            float roughness = sqrt(2.0f / (shininess + 2.0f));
+            float roughness = (shininess > -2.0f) ? sqrt(2.0f / (shininess + 2.0f)) : 1.0f;
             if (roughness < 0.04f) roughness = 0.04f;
             if (roughness > 1.0f) roughness = 1.0f;
             raw_mat->properties.roughness_factor = roughness;
@@ -182,7 +182,7 @@ namespace Prism
             SyncMaterialGPU(raw_mat);
         }
         else {
-            Debug_Warning("Attempted to set specular strength on an invalid Material");
+            Debug_Warning("Attempted to set shader on an invalid Material");
         }
     }
 

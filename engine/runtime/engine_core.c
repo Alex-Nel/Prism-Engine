@@ -203,6 +203,9 @@ static void Engine_ConfigurePlatformSurface(GraphicsAPI api)
 // Initializes all engine systems
 bool Engine_Init(PrismEngine* engine, const char* window_title, uint32_t window_width, uint32_t window_height, uint32_t target_fps, GraphicsAPI api)
 {
+    if (!engine)
+        return false;
+
     memset(engine, 0, sizeof(*engine));
     engine->target_fps = target_fps;
 
@@ -299,7 +302,7 @@ void Engine_Shutdown(PrismEngine* engine)
 // Sets the active scene pointer
 void Engine_SetActiveScene(PrismEngine* engine, Scene* active_scene)
 {
-    if (!active_scene)
+    if (!engine || !active_scene)
     {
         Log_Error("ERROR: Invalid scene");
         return;

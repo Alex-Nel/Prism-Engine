@@ -46,6 +46,10 @@ void Time_Init(uint32_t target_fps, Time_GetTime get_time_pf, Time_Delay delay_p
     unscaled_delta_time = 0.0f;
     fixed_delta_time = 0.02f;
     time_scale = 1.0f;
+
+    total_time = 0.0;
+    total_unscaled_time = 0.0;
+    frame_count = 0;
     
     // Set target frame time depending on target FPS, or 0 if uncapped
     if (target_fps > 0)
@@ -80,7 +84,7 @@ void Time_Tick()
         uint32_t sleep_time_ms = (uint32_t)(sleep_time_s * 1000.0);
 
         // Yield CPU to the OS
-        if (sleep_time_ms > 0)
+        if (sleep_time_ms > 0 && delay_func)
             delay_func(sleep_time_ms);
 
         // Recalculate time after waking up from sleep
@@ -173,7 +177,8 @@ uint32_t Time_GetTargetFPS()
 
 void Time_SetTimeScale(float scale)
 {
-    time_scale = scale;
+    if (scale > 0)
+        time_scale = scale;
 }
 
 

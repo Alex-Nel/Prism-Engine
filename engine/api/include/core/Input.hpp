@@ -11,7 +11,7 @@
 
 namespace Prism
 {
-    // Code Name for specific keyboard keys
+    /// Keyboard key identifiers mapped to the core `KeyCode` enum.
     enum class KeyCode
     {
         UNKNOWN = 0,
@@ -47,7 +47,7 @@ namespace Prism
     };
 
 
-    // Code Name for specific mouse buttons
+    /// Mouse button identifiers mapped to the core `MouseButton` enum.
     enum class MouseButton
     {
         LEFT,
@@ -58,7 +58,7 @@ namespace Prism
 
     class Engine;
 
-    // --- Contains functions that deal with user input ---
+    /// Static polling and callback API for keyboard and mouse input.
     class PRISM_API Input
     {
     private:
@@ -79,8 +79,11 @@ namespace Prism
         // Keyboard State
         // ==========================================
 
+        /// Returns true while `key` is held down.
         static bool IsKeyDown(KeyCode key);
+        /// Returns true only on the frame `key` transitions down.
         static bool IsKeyPressed(KeyCode key);
+        /// Returns true only on the frame `key` transitions up.
         static bool IsKeyReleased(KeyCode key);
 
 
@@ -89,8 +92,11 @@ namespace Prism
         // Mouse Button State
         // ==========================================
 
+        /// Returns true while `button` is held down.
         static bool IsMouseButtonDown(MouseButton button);
+        /// Returns true only on the frame `button` transitions down.
         static bool IsMouseButtonPressed(MouseButton button);
+        /// Returns true only on the frame `button` transitions up.
         static bool IsMouseButtonReleased(MouseButton button);
 
 
@@ -99,7 +105,9 @@ namespace Prism
         // Mouse Movement
         // ==========================================
 
+        /// Returns the current mouse cursor position in window/viewport pixels.
         static Vector2 GetMousePosition();
+        /// Returns the mouse cursor movement delta for the current frame in pixels.
         static Vector2 GetMouseDelta();
         static float GetMouseDeltaX();
         static float GetMouseDeltaY();
@@ -111,12 +119,17 @@ namespace Prism
         // Action Mapping
         // ==========================================
 
+        /// Binds or replaces a named action with `key`.
         static void RegisterAction(const std::string& actionName, KeyCode key);
+        /// Returns true if the key bound to `actionName` was pressed this frame (false if unregistered).
         static bool IsActionPressed(const std::string& actionName);
+        /// Appends a callback invoked on each frame `key` is pressed.
         static void BindKeyPressed(KeyCode key, std::function<void()> callback);
+        /// Invokes all registered key-press callbacks whose keys were pressed this frame.
         static void DispatchCallbacks();
 
     private:
+        /// Clears all registered actions and key-press callbacks.
         static void Clear();
     };
 }

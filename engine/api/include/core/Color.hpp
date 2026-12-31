@@ -10,6 +10,7 @@ namespace Prism
     // Color Structure
     // ==========================================
 
+    /// RGBA color with normalized floating-point channels (defaults to opaque white).
     struct PRISM_API Color
     {
         float r, g, b, a;

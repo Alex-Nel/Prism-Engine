@@ -262,32 +262,39 @@ typedef struct Skeleton
 
 
 
-// Builds a model-space AABB from the current skinned pose
+/// Computes an AABB for a skinned mesh in the space of `bone_matrices`.
+/// Returns `mesh->local_bounds` (or an inverted `(FLT_MAX, -FLT_MAX)` box if `mesh` is NULL) on missing inputs or 0 vertices.
+/// @note Bone IDs outside `[0, MAX_BONES)` are skipped; vertices with total weight `<= 0.0001f` stay unskinned.
 AABB SkinnedMesh_ComputePoseAABB(const SkinnedMesh* mesh, const Matrix4* bone_matrices);
 
-// Calculates the bounding box for a set of static vertices
+/// Computes the bounding box of static vertices; returns a zero box if `vertices` is NULL or `vertex_count == 0`.
 AABB Mesh_CalculateAABB(const Vertex3D* vertices, uint32_t vertex_count);
 
-// Calculates the bounding box for a set of skinned vertices
+/// Computes the bounding box of skinned vertices; returns a zero box if `vertices` is NULL or `vertex_count == 0`.
 AABB SkinnedMesh_CalculateAABB(const Vertex3DSkinned* vertices, uint32_t vertex_count);
 
-// Expands an AABB symmetrically around its center
+/// Scales an AABB's half-extents symmetrically around its center by `factor`.
 AABB AABB_InflateFromCenter(AABB bounds, float factor);
 
-// Calculates Tangest Vectors for a mesh based on its UV coordinates
+/// Computes averaged normalized vertex tangents from triangle UVs, overwriting `vertices[i].tangent`.
+/// Falls back to a unit vector orthogonal to `normal` (or `(1,0,0)`) when the accumulated tangent is near zero.
+/// No-op if `vertices` or `indices` is NULL; skips triangles with out-of-range indices or degenerate UVs.
 void Mesh_CalculateVertexTangents(Vertex3D* vertices, uint32_t vertex_count, const uint32_t* indices, uint32_t index_count);
 
-// Calculates Tangest Vectors for a skinned mesh based on its UV coordinates
+/// Computes averaged normalized vertex tangents for skinned vertices from triangle UVs, overwriting `tangent`.
+/// Falls back to a unit vector orthogonal to `normal` (or `(1,0,0)`) when the accumulated tangent is near zero.
+/// No-op if `vertices` or `indices` is NULL; skips triangles with out-of-range indices or degenerate UVs.
 void Mesh_CalculateVertexSkinnedTangents(Vertex3DSkinned* vertices, uint32_t vertex_count, const uint32_t* indices, uint32_t index_count);
 
-// Recalculates the bounding box for a static mesh based on its vertex positions
+/// Updates `mesh->local_bounds` from its vertex positions (no-op if `mesh` is NULL or `vertex_count == 0`).
 void Mesh_CalculateBounds(Mesh* mesh);
 
-// Recalculates the normals for a static mesh
+/// Computes area-weighted vertex normals from triangle winding (`edge1 x edge2`), overwriting `vertices[i].normal`.
+/// Leaves zero-area vertices as `(0,0,0)`. No-op if `vertices` or `indices` is NULL; skips out-of-range indices.
 void Mesh_CalculateNormals(Vertex3D* vertices, uint32_t vertex_count, const uint32_t* indices, uint32_t index_count);
 
 
 
 
 
-#endif
+#endif // MESH_CORE_H

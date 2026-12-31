@@ -1,4 +1,5 @@
 #pragma once
+
 #include "PrismAPI.hpp"
 
 
@@ -10,6 +11,7 @@ namespace Prism
     // Vector2 Wrapper
     // ==========================================
 
+    /// 2D floating-point vector (defaults to zero).
     struct PRISM_API Vector2
     {
         float x, y;
@@ -46,6 +48,7 @@ namespace Prism
     // Vector3 Wrapper
     // ==========================================
 
+    /// 3D floating-point vector (defaults to zero).
     struct PRISM_API Vector3
     {
         float x, y, z;
@@ -87,6 +90,7 @@ namespace Prism
     // Vector4 Wrapper
     // ==========================================
 
+    /// 4D floating-point vector (defaults to zero).
     struct PRISM_API Vector4
     {
         float x, y, z, w;
@@ -127,6 +131,7 @@ namespace Prism
     // Quaternion Wrapper
     // ==========================================
 
+    /// Rotation quaternion (defaults to identity `{0, 0, 0, 1}`).
     struct PRISM_API Quaternion
     {
         float x, y, z, w;
@@ -144,6 +149,7 @@ namespace Prism
         Quaternion Normalized() const;
         void Inverse();
         Quaternion Inversed() const;
+        /// Converts this unit quaternion to Euler angles `(pitch, yaw, roll)` in radians.
         Vector3 ToEuler() const;
 
 
@@ -151,10 +157,17 @@ namespace Prism
         // --- Class static functions ---
         
         static Quaternion Identity();
+        /// Builds a quaternion from Euler angles in radians (pitch around X, yaw around Y, roll around Z).
+        /// @note Axis convention does not match `ToEuler()`.
         static Quaternion FromEuler(float pitch, float yaw, float roll);
+        /// Builds a quaternion from Euler angles `(pitch, yaw, roll)` in radians.
+        /// @note Axis convention does not match `ToEuler()`.
         static Quaternion FromEuler(const Vector3& euler);
+        /// Builds a quaternion rotating `angle` radians around axis `(ax, ay, az)` (normalized internally).
         static Quaternion FromAxisAngle(float ax, float ay, float az, float angle);
+        /// Builds a quaternion rotating `angle` radians around `axis` (normalized internally).
         static Quaternion FromAxisAngle(const Vector3& axis, float angle);
+        /// Spherical linear interpolation between unit quaternions `q1` and `q2` at parameter `t`.
         static Quaternion Slerp(const Quaternion& q1, const Quaternion& q2, float t);
     };
 
@@ -164,11 +177,11 @@ namespace Prism
     // MATRIX 4 WRAPPER
     // ==========================================
 
+    /// 4x4 transform/projection matrix stored row-major by member name (`m<row><col>`, 0-indexed).
+    /// Converted to/from the column-major core matrix across API calls.
     struct PRISM_API Matrix4
     {
-        // 4x4 matrix named by element position as m<row><col> (0-indexed).
         // Each source line below is one matrix row (m03 / m13 / m23 are translation).
-
         float m00, m01, m02, m03;
         float m10, m11, m12, m13;
         float m20, m21, m22, m23;
@@ -185,7 +198,8 @@ namespace Prism
 
         Matrix4 operator*(const Matrix4& b) const;
         Matrix4& operator*=(const Matrix4& b);
-        Vector3 operator*(const Vector3& v) const; // Allows: Vector3 worldPos = worldMatrix * localPos;
+        /// Transforms point `v` (`w = 1`), discarding the resulting `w` (no perspective divide).
+        Vector3 operator*(const Vector3& v) const;
         Vector4 operator*(const Vector4& v) const;
 
 
@@ -194,9 +208,14 @@ namespace Prism
         
         void Transpose();
         Matrix4 Transposed() const;
+        /// Inverts in place (becomes identity if determinant is exactly 0).
         void Inverse();
+        /// Returns the inverse (identity if determinant is exactly 0).
         Matrix4 Inversed() const;
+        /// Extracts a normalized rotation quaternion, stripping axis scale.
+        /// @note Assumes a right-handed orthogonal upper-left 3x3 basis.
         Quaternion ToQuaternion() const;
+        /// Copies the matrix into `out` as 16 floats in column-major order.
         void ToArray(float out[16]) const;
 
 
@@ -206,11 +225,16 @@ namespace Prism
         static Matrix4 Identity();
         static Matrix4 Translate(const Vector3& t);
         static Matrix4 Scale(const Vector3& s);
+        /// Builds a right-handed rotation matrix around +X by `r` radians.
         static Matrix4 RotateX(float r);
+        /// Builds a TRS matrix (`Translate * Rotate * Scale`).
         static Matrix4 CreateTransform(const Vector3& pos, const Quaternion& rot, const Vector3& scale);
         static Matrix4 CreateView(const Vector3& pos, const Quaternion& rot);
+        /// Builds a right-handed view matrix looking from `eye` toward `target`.
         static Matrix4 LookAt(const Vector3& eye, const Vector3& target, const Vector3& up);
+        /// Builds a right-handed perspective projection (+Y up, clip Z in `[0, 1]`).
         static Matrix4 Perspective(float fovRadians, float aspect, float nearZ, float farZ);
+        /// Builds a right-handed orthographic projection (+Y up, clip Z in `[0, 1]`).
         static Matrix4 Ortho(float left, float right, float bottom, float top, float nearZ, float farZ);
     };
 }

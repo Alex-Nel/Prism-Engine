@@ -34,25 +34,25 @@ namespace Prism
     
     void Transform::SetGlobalPosition(const Prism::Vector3& pos) {
         ::Transform* parent_t = nullptr;
-        if (this->parent_id != 0xFFFFFFFF)
+        if (this->entity.scene_ptr && this->parent_id != 0xFFFFFFFF && this->parent_id < MAX_ENTITIES)
             parent_t = &static_cast<::Scene*>(this->entity.scene_ptr)->transforms[this->parent_id];
         ::Transform_SetGlobalPosition(reinterpret_cast<::Transform*>(this), parent_t, {pos.x, pos.y, pos.z});
     }
     void Transform::SetGlobalRotationEuler(const Prism::Vector3& euler) {
         ::Transform* parent_t = nullptr;
-        if (this->parent_id != 0xFFFFFFFF)
+        if (this->entity.scene_ptr && this->parent_id != 0xFFFFFFFF && this->parent_id < MAX_ENTITIES)
             parent_t = &static_cast<::Scene*>(this->entity.scene_ptr)->transforms[this->parent_id];
         ::Transform_SetGlobalRotationEuler(reinterpret_cast<::Transform*>(this), parent_t, {euler.x, euler.y, euler.z});
     }
     void Transform::SetGlobalRotation(const Prism::Quaternion& rot) {
         ::Transform* parent_t = nullptr;
-        if (this->parent_id != 0xFFFFFFFF)
+        if (this->entity.scene_ptr && this->parent_id != 0xFFFFFFFF && this->parent_id < MAX_ENTITIES)
             parent_t = &static_cast<::Scene*>(this->entity.scene_ptr)->transforms[this->parent_id];
         ::Transform_SetGlobalRotation(reinterpret_cast<::Transform*>(this), parent_t, {rot.x, rot.y, rot.z, rot.w});
     }
     void Transform::SetGlobalScale(const Prism::Vector3& scale) {
         ::Transform* parent_t = nullptr;
-        if (this->parent_id != 0xFFFFFFFF)
+        if (this->entity.scene_ptr && this->parent_id != 0xFFFFFFFF && this->parent_id < MAX_ENTITIES)
             parent_t = &static_cast<::Scene*>(this->entity.scene_ptr)->transforms[this->parent_id];
         ::Transform_SetGlobalScale(reinterpret_cast<::Transform*>(this), parent_t, {scale.x, scale.y, scale.z});
     }
@@ -155,6 +155,8 @@ namespace Prism
     // ==========================================
 
     Prism::Matrix4 CameraComponent::GetProjectionMatrix() const {
+        if (!this->entity.scene_ptr || this->entity.id >= MAX_ENTITIES)
+            return Prism::Matrix4::Identity();
         ::Entity e = { this->entity.id, static_cast<::Scene*>(this->entity.scene_ptr) };
         ::CameraComponent* cam = &static_cast<::Scene*>(e.scene)->cameras[e.id];
         ::Matrix4 raw = ::Camera_GetProjectionMatrix(cam);
@@ -166,6 +168,8 @@ namespace Prism
         return m;
     }
     Prism::Ray CameraComponent::ScreenPointToRay(const Prism::Vector2& screenPoint) const {
+        if (!this->entity.scene_ptr || this->entity.id >= MAX_ENTITIES)
+            return Prism::Ray{ Prism::Vector3(), Prism::Vector3() };
         ::Entity e = { this->entity.id, static_cast<::Scene*>(this->entity.scene_ptr) };
         ::CameraComponent* cam = &static_cast<::Scene*>(e.scene)->cameras[e.id];
         ::Transform* t = &static_cast<::Scene*>(e.scene)->transforms[e.id];
@@ -175,6 +179,8 @@ namespace Prism
         return Prism::Ray{ Prism::Vector3(c_ray.origin.x, c_ray.origin.y, c_ray.origin.z), Prism::Vector3(c_ray.direction.x, c_ray.direction.y, c_ray.direction.z) };
     }
     Prism::Vector2 CameraComponent::WorldToScreenPoint(const Prism::Vector3& worldPosition) const {
+        if (!this->entity.scene_ptr || this->entity.id >= MAX_ENTITIES)
+            return Prism::Vector2();
         ::Entity e = { this->entity.id, static_cast<::Scene*>(this->entity.scene_ptr) };
         ::CameraComponent* cam = &static_cast<::Scene*>(e.scene)->cameras[e.id];
         ::Transform* t = &static_cast<::Scene*>(e.scene)->transforms[e.id];
@@ -351,38 +357,52 @@ namespace Prism
     // ==========================================
 
     void LineRendererComponent::AddPoint(const Prism::Vector3& point) {
+        if (!this->entity.scene_ptr || this->entity.id >= MAX_ENTITIES)
+            return;
         ::Entity e = { this->entity.id, static_cast<::Scene*>(this->entity.scene_ptr) };
         ::LineRenderer_AddPoint(&static_cast<::Scene*>(e.scene)->line_renderers[e.id], ::Vector3{point.x, point.y, point.z});
     }
 
     void LineRendererComponent::SetPoint(uint32_t index, const Prism::Vector3& point) {
+        if (!this->entity.scene_ptr || this->entity.id >= MAX_ENTITIES)
+            return;
         ::Entity e = { this->entity.id, static_cast<::Scene*>(this->entity.scene_ptr) };
         ::LineRenderer_SetPoint(&static_cast<::Scene*>(e.scene)->line_renderers[e.id], index, ::Vector3{point.x, point.y, point.z});
     }
 
     void LineRendererComponent::SetPoints(const std::vector<Prism::Vector3>& points) {
+        if (!this->entity.scene_ptr || this->entity.id >= MAX_ENTITIES)
+            return;
         ::Entity e = { this->entity.id, static_cast<::Scene*>(this->entity.scene_ptr) };
         ::LineRenderer_SetPoints(&static_cast<::Scene*>(e.scene)->line_renderers[e.id], (::Vector3*)points.data(), (uint32_t)points.size());
     }
 
     uint32_t LineRendererComponent::GetPointCount() {
+        if (!this->entity.scene_ptr || this->entity.id >= MAX_ENTITIES)
+            return 0;
         ::Entity e = { this->entity.id, static_cast<::Scene*>(this->entity.scene_ptr) };
         ::LineRendererComponent* LR = &static_cast<::Scene*>(e.scene)->line_renderers[e.id];
         return LR->point_count;
     }
 
     void LineRendererComponent::ClearPoints() {
+        if (!this->entity.scene_ptr || this->entity.id >= MAX_ENTITIES)
+            return;
         ::Entity e = { this->entity.id, static_cast<::Scene*>(this->entity.scene_ptr) };
         ::LineRenderer_ClearPoints(&static_cast<::Scene*>(e.scene)->line_renderers[e.id]);
     }
 
     Prism::Vector3 LineRendererComponent::GetPoint(uint32_t index) const {
+        if (!this->entity.scene_ptr || this->entity.id >= MAX_ENTITIES)
+            return Prism::Vector3();
         ::Entity e = { this->entity.id, static_cast<::Scene*>(this->entity.scene_ptr) };
         ::Vector3 p = ::LineRenderer_GetPoint(&static_cast<::Scene*>(e.scene)->line_renderers[e.id], index);
         return Prism::Vector3(p.x, p.y, p.z);
     }
 
     std::vector<Prism::Vector3> LineRendererComponent::GetPoints() const {
+        if (!this->entity.scene_ptr || this->entity.id >= MAX_ENTITIES)
+            return {};
         ::LineRendererComponent* c_line = &static_cast<::Scene*>(this->entity.scene_ptr)->line_renderers[this->entity.id];
         std::vector<Prism::Vector3> result(c_line->point_count);
         for(uint32_t i = 0; i < c_line->point_count; i++)
@@ -391,6 +411,8 @@ namespace Prism
     }
 
     void LineRendererComponent::SetMaterial(Prism::Material mat) {
+        if (!this->entity.scene_ptr || this->entity.id >= MAX_ENTITIES)
+            return;
         static_cast<::Scene*>(this->entity.scene_ptr)->line_renderers[this->entity.id].material = (::Material*)mat.GetRaw();
     }
 

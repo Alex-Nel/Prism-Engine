@@ -898,8 +898,12 @@ void OpenGL_ExecuteShadowPass(OpenGL_Backend* internal)
             if (!sl->casts_shadows)
                 continue;
 
-            // Make the Perspective Projection for the Spotlight. We use the outer_cut_off (in degrees) * 2 to get the full FOV of the cone
-            float fov_rad = acosf(sl->outer_cut_off) * 2.0f;
+            // Make the Perspective Projection for the Spotlight. outer_cut_off is cos(half_angle), so acosf(...) * 2 gives the full FOV in radians.
+            float outer_cos = sl->outer_cut_off;
+            if (outer_cos < -0.9999f) outer_cos = -0.9999f;
+            if (outer_cos >  0.9999f) outer_cos =  0.9999f;
+
+            float fov_rad = acosf(outer_cos) * 2.0f;
             Matrix4 spotProj = Matrix4Perspective(fov_rad, 1.0f, 0.1f, 100.0f); // Adjust 100.0f to max distance - TODO: investigate this
 
             // Create the View Matrix
@@ -1120,7 +1124,7 @@ void ExecuteGBufferPass(OpenGL_Backend* internal, uint32_t opaque_count)
     for (uint32_t i = 0; i < opaque_count; i++)
     {
         RenderItem* cmd = &internal->command_queue[i];
-        if (!internal->mesh_pool[cmd->mesh.id].active)
+        if (cmd->mesh.id == 0 || cmd->mesh.id >= MAX_RESOURCES || !internal->mesh_pool[cmd->mesh.id].active)
             continue;
 
         if (!OpenGL_ItemInFrustum(cmd, &camera_frustum))
@@ -1560,7 +1564,7 @@ static void OpenGL_RenderCommandBatchMode(OpenGL_Backend* internal, uint32_t sta
     for (uint32_t i = start_idx; i < end_idx; i++)
     {
         RenderItem* cmd = &internal->command_queue[i];
-        if (!internal->mesh_pool[cmd->mesh.id].active)
+        if (cmd->mesh.id == 0 || cmd->mesh.id >= MAX_RESOURCES || !internal->mesh_pool[cmd->mesh.id].active)
             continue;
 
         if (probe_capture && (cmd->flags & RENDER_ITEM_PROBE_CAPTURE) == 0)
@@ -2622,6 +2626,11 @@ void OpenGL_DrawFrame(Renderer* r, const RenderFrame* frame, RenderFrameResult* 
     }
 
     OpenGL_StatsEndFrame(internal);
+
+    internal->state.output_fbo = 0;
+    OpenGL_BindOutputFramebuffer(internal);
+    if (frame->width > 0 && frame->height > 0)
+        glViewport(0, 0, frame->width, frame->height);
 
     OpenGL_DrawOverlay(r, &frame->retained_ui, frame->width, frame->height);
     OpenGL_DrawOverlay(r, &frame->immediate_ui, frame->width, frame->height);
