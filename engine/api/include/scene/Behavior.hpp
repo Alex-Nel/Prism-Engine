@@ -16,47 +16,47 @@ struct cJSON;
 namespace Prism
 {
 
-    // --- Base class for all custom behaviors ---
+    /// Base class for user-defined entity scripts attached via `Entity::AddScript<T>()`.
+    /// Ownership transfers to the owning scene; instances are deleted after `OnDestroy()`.
     class PRISM_API Behavior
     {
     private:
         using PropertyPtr = std::variant<int*, float*, bool*, std::string*>;
-        std::unordered_map<std::string, PropertyPtr> m_Properties; // Maps the variables string name to its memory address
+        std::unordered_map<std::string, PropertyPtr> m_Properties;   ///< Maps exposed property names to member addresses.
 
     protected:
-        // This function will bind variables to the engine (used in a constructor)
+        /// Registers a member variable pointer for automatic serialization (typically called in the constructor).
         template<typename T>
         void ExposeVariable(const std::string& name, T* variable_ptr) {
             m_Properties[name] = variable_ptr;
         }
 
     public:
-        // The entity this script is attached to.
-        Prism::Entity entity; 
-        std::string script_name;
+        Prism::Entity entity;     ///< Entity this behavior is attached to.
+        std::string script_name;  ///< Registered class name written during serialization.
 
-        // Virtual destructor ensures proper cleanup of derived classes
         virtual ~Behavior() = default;
+
 
 
         // --- Lifecycle Callbacks ---
         
-        // Called once the first time the entity is updated
+        /// Called once before the first update of this behavior.
         virtual void OnStart() {}
         
-        // Called every frame
+        /// Called once per frame while active.
         virtual void OnUpdate() {}
 
-        // Called every fixed time period
+        /// Called once per fixed physics timestep while active.
         virtual void OnFixedUpdate() {}
         
-        // Called when the entity or script is destroyed
+        /// Called just before this behavior instance is deleted.
         virtual void OnDestroy() {}
         
-        // Called when the entity is set to active
+        /// Called when the behavior or its entity becomes active.
         virtual void OnEnable() {}
         
-        // Called when the entity is set to inactive
+        /// Called when the behavior or its entity becomes inactive.
         virtual void OnDisable() {}
 
 
@@ -89,7 +89,9 @@ namespace Prism
 
         // --- Automatic Serialization ---
 
+        /// Writes `class_name` and exposed properties to `json`.
         void OnSerialize(struct cJSON* json);
+        /// Reads exposed properties present in `json`.
         void OnDeserialize(struct cJSON* json);
 
 
@@ -115,7 +117,7 @@ namespace Prism
 
 
 
-    // --- Adds a custom script to an entity ---
+    /// Allocates a new `T` behavior, attaches it to this entity (transferring ownership), and returns it.
     template<typename T>
     inline T* Entity::AddScript()
     {
@@ -132,7 +134,7 @@ namespace Prism
 
 
 
-    // --- Retrieves a pointer to a specific script instance ---
+    /// Returns the first attached script instance dynamically castable to `T`, or null if none.
     template<typename T>
     inline T* Entity::GetScript()
     {
@@ -154,7 +156,7 @@ namespace Prism
 
 
 
-    // --- Removes the first custom script of type T found on an entity ---
+    /// Unbinds and destroys the first attached script instance of type `T`.
     template<typename T>
     inline void Entity::RemoveScript()
     {
@@ -172,7 +174,7 @@ namespace Prism
 
 
 
-    // --- Removes a specific custom script instance ---
+    /// Unbinds and destroys a specific script instance (no-op if null).
     template<typename T>
     inline void Entity::RemoveScript(T* specific_instance)
     {
@@ -186,7 +188,8 @@ namespace Prism
 
 
 
-    // Returns all scripts of type T attached to this entity's children
+    /// Returns the first script of type `T` found on each child entity.
+    /// @note Collects at most one matching script per child.
     template<typename T>
     inline std::vector<T*> Entity::GetScriptsInChildren(bool recursive)
     {
@@ -203,7 +206,7 @@ namespace Prism
 
 
 
-    // Walks up the hierarchy and returns the first script of type T found
+    /// Walks up parent entities (excluding self) and returns the first script of type `T`, or null.
     template<typename T>
     inline T* Entity::GetScriptInParent()
     {

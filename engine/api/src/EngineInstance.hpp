@@ -11,7 +11,7 @@ namespace Prism
 {
     namespace Internal
     {
-        // The engine instance behind the static API classes
+        /// Returns the process-wide C engine instance backing the static API classes.
         ::PrismEngine* GetEngine();
     }
 }

@@ -34,6 +34,8 @@ namespace Prism
                 cJSON_AddNumberToObject(json, name.c_str(), *std::get<int*>(pair.second));
             else if (std::holds_alternative<bool*>(pair.second))
                 cJSON_AddBoolToObject(json, name.c_str(), *std::get<bool*>(pair.second));
+            else if (std::holds_alternative<std::string*>(pair.second))
+                cJSON_AddStringToObject(json, name.c_str(), std::get<std::string*>(pair.second)->c_str());
         }
     }
 
@@ -53,6 +55,8 @@ namespace Prism
                 *std::get<int*>(pair.second) = item->valueint;
             else if (std::holds_alternative<bool*>(pair.second) && cJSON_IsBool(item))
                 *std::get<bool*>(pair.second) = cJSON_IsTrue(item);
+            else if (std::holds_alternative<std::string*>(pair.second) && cJSON_IsString(item) && item->valuestring)
+                *std::get<std::string*>(pair.second) = item->valuestring;
         }
     }
 

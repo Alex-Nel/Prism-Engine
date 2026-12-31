@@ -22,35 +22,29 @@ namespace Prism
         return result;
     }
 
-    bool FileExists(const std::string& filepath) {
+    bool IO::FileExists(const std::string& filepath) {
         return ::IO_FileExists(filepath.c_str());
     }
 
-    bool IsAbsolutePath(const std::string& path) {
+    bool IO::IsAbsolutePath(const std::string& path) {
         return ::IO_IsAbsolutePath(path.c_str());
     }
 
-    std::string GetFileExtension(const std::string& filepath) {
+    std::string IO::GetFileExtension(const std::string& filepath) {
         const char* buffer = ::IO_GetFileExtension(filepath.c_str());
 
         if (!buffer)
             return std::string("");
 
-        std::string result(buffer);
-        free((void*)buffer);
-
-        return result;
+        return std::string(buffer);
     }
 
-    std::string GetBaseFilename(const std::string& filepath) {
+    std::string IO::GetBaseFilename(const std::string& filepath) {
         const char* buffer = ::IO_GetBaseFilename(filepath.c_str());
 
         if (!buffer)
             return std::string("");
 
-        std::string result(buffer);
-        free((void*)buffer);
-
-        return result;
+        return std::string(buffer);
     }
 }

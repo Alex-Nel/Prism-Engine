@@ -1,3 +1,5 @@
+#pragma once
+
 #include "PrismAPI.hpp"
 #include "Color.hpp"
 #include <string>
@@ -7,6 +9,7 @@
 
 namespace Prism
 {
+    /// Built-in color theme presets for immediate-mode UI.
     enum class UITheme
     {
         Dark = 0,
@@ -17,6 +20,7 @@ namespace Prism
 
 
 
+    /// Styleable immediate-mode UI element color slots.
     enum class UIElement
     {
         Text = 0,
@@ -51,6 +55,8 @@ namespace Prism
 
 
 
+    /// Immediate-mode UI window behavior flags (combine with bitwise OR).
+    /// @note `ScrollAutoHide` and `ScaleLeft` are currently ignored by the backend.
     enum class WindowFlags
     {
         None              = 0,
@@ -84,76 +90,82 @@ namespace Prism
     public:
         UI() = delete;
 
-        // Start a new UI window. The title doubles as the window's identity, so it must stay the same every frame.
+        /// Starts a UI window whose `title` also serves as its persistent identity (must stay constant each frame).
+        /// @return False if hidden, collapsed, or closed.
+        /// @warning Always pair with `EndWindow()`, even when this returns false.
         static bool BeginWindow(const std::string& title, float x, float y, float width, float height, WindowFlags flags = WindowFlags::Default);
 
-        // Start a new UI window with an identity that is separate from its header text. 'id' must stay the same every frame, 'title' is free to change every frame.
+        /// Starts a UI window with separate persistent `id` and freely changing display `title`.
+        /// @return False if hidden, collapsed, or closed.
+        /// @warning Always pair with `EndWindow()`, even when this returns false.
         static bool BeginWindow(const std::string& id, const std::string& title, float x, float y, float width, float height, WindowFlags flags = WindowFlags::Default);
 
-        // End the current UI window
+        /// Ends the current UI window (must be called even if `BeginWindow` returned false).
         static void EndWindow();
 
-        // Create a new layout row. item_height is the height of the row. cols is how many items per row.
+        /// Sets the next row layout to `cols` equal-width dynamic columns (`cols <= 0` restores default).
         static void LayoutRowDynamic(float item_height, int cols);
 
-        // Create a fixed-width layout row
+        /// Sets the next row layout to `cols` fixed-width columns (`cols <= 0` restores default).
         static void LayoutRowStatic(float item_height, int item_width, int cols);
 
-        // Create a button. Returns true if clicked.
+        /// Draws a button and returns true on the frame it is clicked.
         static bool Button(const std::string& label);
 
-        // Create a text label
+        /// Draws an unwrapped text label.
         static void Label(const std::string& text);
 
-        // Create a text label that wraps to fit its layout bounds
+        /// Draws a text label wrapped to fit its layout bounds.
         static void LabelWrapped(const std::string& text);
 
-        // Create an item that can be selected and deselected
+        /// Draws a selectable item that toggles `*selected` when clicked.
         static bool Selectable(const std::string& label, bool* selected);
 
-        // Create a float slider
+        /// Draws a float slider, snapping `*val` to `step` when changed and `step > 0`.
         static bool SliderFloat(float min, float* val, float max, float step);
 
-        // Create an int slider
+        /// Draws an int slider, snapping `*val` to `step` when changed and `step > 1`.
         static bool SliderInt(int min, int* val, int max, int step);
 
-        // Create an optionally interactive progress bar
+        /// Draws a progress bar, or an interactive slider in `[0, max]` when `modifiable` is true.
+        /// @return True when modified (always false when read-only or `value` is null).
         static bool ProgressBar(uint32_t* value, uint32_t max, bool modifiable = false);
 
-        // Create a checkbox
+        /// Draws a checkbox toggling `*active`; returns true when changed.
         static bool Checkbox(const std::string& label, bool* active);
 
-        // Create a radio button
+        /// Draws a radio button reflecting `active`; returns true when clicked.
         static bool RadioButton(const std::string& label, bool active);
 
-        // Create a property int slider/input
+        /// Draws a drag/input property for an int value.
         static void PropertyInt(const std::string& name, int min, int* val, int max, float inc_per_pixel);
 
-        // Create a property float slider/input
+        /// Draws a drag/input property for a float value.
         static void PropertyFloat(const std::string& name, float min, float* val, float max, float inc_per_pixel);
 
-        // Create a color picker
+        /// Draws a color picker modifying `*color` (returns false if null).
         static bool ColorPicker(Color* color);
 
-        // Create a combo box (drop down box)
+        /// Draws a combo drop-down box (`max_visible_items <= 0` uses default height).
         static bool Combo(const std::vector<std::string>& items, int* selected, int max_visible_items = 0);
 
-        // Create a text input box
+        /// Draws a single-line text input editing `buffer` up to `max_len` bytes.
         static void TextBox(char* buffer, int max_len);
 
-        // Create a multiline text input area
+        /// Draws a multiline text input editing `buffer` up to `max_len` bytes.
         static void TextArea(char* buffer, int max_len);
 
-        // Start a scrollable group in the next layout cell. EndGroup must only be called if this returns true.
+        /// Starts a scrollable group in the next layout cell.
+        /// @warning Call `EndGroup()` only if this returns true.
         static bool BeginGroup(const std::string& id, const std::string& title, WindowFlags flags = WindowFlags::Bordered);
 
-        // End the current group
+        /// Ends the current group.
         static void EndGroup();
 
-        // Create a horizontal separator
+        /// Draws a horizontal separator line.
         static void Separator(const Color& color);
 
-        // Show a tooltip when the next submitted widget is hovered over
+        /// Shows a tooltip when the next submitted widget is hovered.
         static void Tooltip(const std::string& text);
 
         // Theming functions

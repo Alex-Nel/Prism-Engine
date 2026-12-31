@@ -19,9 +19,17 @@ namespace Prism
         pixels = nullptr; // Safety null
     }
 
-    void Image::Image_Rotate90CW()
+    void Image::Rotate90CW()
     {
-        ::Image_Rotate90CW(static_cast<::ImageData*>(this->pixels));
+        if (!pixels || width <= 0 || height <= 0 || channels <= 0)
+            return;
+
+        ::ImageData raw = { static_cast<unsigned char*>(pixels), width, height, channels };
+        ::Image_Rotate90CW(&raw);
+        pixels = raw.pixels;
+        width = raw.width;
+        height = raw.height;
+        channels = raw.channels;
     }
 
     Image Image::Load(const std::string& filepath, bool inverted) 

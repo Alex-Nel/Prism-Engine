@@ -43,7 +43,7 @@ namespace Prism
 
 
 
-    // Enum for types of lights
+    /// Emission type of a `LightComponent`.
     enum class LightType
     {
         Directional = 0,
@@ -75,44 +75,56 @@ namespace Prism
 
 
 
-    // --- Base Entity Class ---
+    /// Lightweight non-owning handle referencing an entity within a scene.
     class PRISM_API Entity
     {
     public:
-        uint32_t id;      // Entities ID in the scene
-        void* scene_ptr;  // Pointer to the scene this entity belongs to
+        uint32_t id;      ///< Slot ID in the owning scene
+        void* scene_ptr;  ///< Owning C `Scene*` pointer, or null if invalid.
 
 
         // --- Constructors ---
 
+        /// Constructs an invalid entity handle (`id = 0`, `scene_ptr = nullptr`).
         Entity();
         Entity(uint32_t entity_id, void* scene);
 
 
         // --- Entity Lifecycle functions ---
 
+        /// Returns whether this handle references a live entity slot in a valid scene.
         bool IsValid() const;
+        /// Queues this entity and its subtree for destruction.
         void Destroy();
+        /// Enables or disables this entity and updates hierarchy active flags.
         void SetActive(bool active);
 
 
         // --- Hierarchy Functions ---
 
+        /// Reparents this entity under `parent` and disables any active `BoneAttachmentComponent`.
         void SetParent(Entity parent);
+        /// Reparents this entity under `parent` and attaches it to `bone_name` if the parent has a matching animator bone.
+        /// @note Always reparents even when the bone lookup fails.
         void SetParent(Entity parent, const char* bone_name, Prism::Matrix4 local_offset = Prism::Matrix4::Identity());
         Prism::Entity GetParent();
+        /// Detaches this entity from its parent and disables any active `BoneAttachmentComponent`.
         void RemoveParent();
         void SetTag(const std::string& tag);
         std::string GetTag() const;
         bool CompareTag(const std::string& tag) const;
+        /// Instantiates the mesh/material hierarchy of `model` as children of this entity.
         void AddModel(Prism::Model model);
+        /// Returns child entities (capped at 1024 entries by a fixed internal stack buffer).
         std::vector<Prism::Entity> GetChildren(bool recursive = true);
+        /// Searches descendants for the first entity with the given name (invalid entity if not found).
         Prism::Entity FindChildByName(const std::string& name) const;
 
 
 
         // --- Layer & Mask Functions ---
 
+        /// Sets the entity's layer mask to the single bit for `layer_index`.
         void SetLayer(uint8_t layer_index);
         uint8_t GetLayer() const;
         void SetLayerMask(uint32_t mask);
@@ -127,7 +139,9 @@ namespace Prism
 
         // --- Component Setters ---
 
+        /// Assigns the entity's name and returns the stored name.
         std::string SetName(const std::string& name);
+        /// Returns the entity's name, or `"Unknown"` if unavailable.
         std::string GetName();
 
     private:
@@ -258,26 +272,28 @@ namespace Prism
     public:
         // --- Generic Component API ---
 
-        // Adds a supported component.
+        /// Adds a supported built-in component and returns a pointer to it.
+        /// @note `AddComponent<BoxColliderComponent>()` auto-sizes from the entity's mesh bounds.
         template<typename T>
         T* AddComponent();
 
-        // Returns the requested component, or nullptr if the entity does not have it.
+        /// Returns the requested component, or null if the entity does not have it.
         template<typename T>
         T* GetComponent();
 
+        /// Returns whether an entity has a specific component.
         template<typename T>
         bool HasComponent();
 
-        // Returns matching components on child entities. Optionally includes this entity if include_self is true.
+        /// Returns matching components on child entities, optionally including this entity when `include_self` is true.
         template<typename T>
         std::vector<T*> GetComponentsInChildren(bool recursive = true, bool include_self = false);
 
-        // Walks up the hierarchy and returns the first matching component.
+        /// Walks up parent entities (excluding self) and returns the first matching component, or null.
         template<typename T>
         T* GetComponentInParent();
 
-        // Removes a supported removable component.
+        /// Removes a supported removable built-in component.
         template<typename T>
         void RemoveComponent();
 
@@ -285,33 +301,34 @@ namespace Prism
 
         // --- Utility functions ---
 
+        /// Looks up an entity by name in `Scene::GetActive()` (invalid entity if no active scene or not found).
         static Entity Find(const std::string& name);
 
 
 
         // --- Custom script getters/setters (implemented in Behavior.hpp) ---
 
-        // Adds a custom script of type T to an entity and returns a pointer to the new script instance.
+        /// Allocates and attaches a new behavior script of type `T` (implemented in `Behavior.hpp`).
         template<typename T>
         T* AddScript();
 
-        // Returns the custom script of type T, or nullptr if not found.
+        /// Returns the first attached script of type `T`, or null (implemented in `Behavior.hpp`).
         template<typename T>
         T* GetScript();
 
-        // Removes the first instance of a script T from an entity
+        /// Removes and deletes the first attached script of type `T` (implemented in `Behavior.hpp`).
         template<typename T>
         void RemoveScript();
 
-        // Removes a specific instance of a script (if they have multiple of the same type)
+        /// Removes and deletes a specific attached script instance (implemented in `Behavior.hpp`).
         template<typename T>
         void RemoveScript(T* specific_instance);
 
-        // Returns a vector of all script instances in children entities
+        /// Returns the first matching script of type `T` from each child entity (implemented in `Behavior.hpp`).
         template<typename T>
         std::vector<T*> GetScriptsInChildren(bool recursive = true);
 
-        // Returns a script instance in the parent of an entity
+        /// Returns the first matching script of type `T` on an ancestor entity (implemented in `Behavior.hpp`).
         template<typename T>
         T* GetScriptInParent();
     };

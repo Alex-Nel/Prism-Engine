@@ -17,12 +17,13 @@ namespace Prism
     // Transform Wrapper
     // ==========================================
 
+    /// Local and cached world transform mirrored to the C `Transform` struct.
     struct PRISM_API Transform
     {
     public:
-        Prism::Entity entity; // The Entity that this component is attached to
+        Prism::Entity entity;   ///< The Entity that this component is attached to.
         Prism::Vector3 local_position;
-        Prism::Vector3 local_rotation_euler;
+        Prism::Vector3 local_rotation_euler; ///< Euler angles `(pitch, yaw, roll)` in radians.
         Prism::Quaternion local_rotation;
         Prism::Vector3 local_scale;
 
@@ -36,16 +37,20 @@ namespace Prism
 
     public:
         void SetLocalPosition(const Prism::Vector3& pos);
+        /// Sets local rotation from Euler angles in radians.
         void SetLocalRotationEuler(const Prism::Vector3& euler);
         void SetLocalRotation(const Prism::Quaternion& rot);
         void SetLocalScale(const Prism::Vector3& scale);
 
+        /// Sets world-space position relative to the current parent.
         void SetGlobalPosition(const Prism::Vector3& pos);
+        /// Sets world-space rotation from Euler angles in radians relative to the current parent.
         void SetGlobalRotationEuler(const Prism::Vector3& euler);
         void SetGlobalRotation(const Prism::Quaternion& rot);
         void SetGlobalScale(const Prism::Vector3& scale);
 
         void Translate(const Prism::Vector3& translation);
+        /// Adds `euler_addition` (radians) to the current local Euler rotation.
         void RotateEuler(const Prism::Vector3& euler_addition);
 
         Prism::Vector3 GetLocalPosition();
@@ -65,9 +70,10 @@ namespace Prism
     // Point Light Component Wrapper
     // ==========================================
 
+    /// Directional, point, or spot light component.
     struct PRISM_API LightComponent
     {
-        Prism::Entity entity; // The Entity that this component is attached to
+        Prism::Entity entity;   ///< The Entity that this component is attached to.
         bool is_active;
         LightType type;
         Prism::Color color;
@@ -79,10 +85,10 @@ namespace Prism
         float linear;
         float quadratic;
 
-        float inner_cut_off;
-        float outer_cut_off;
+        float inner_cut_off;   ///< Spot light inner cone half-angle in degrees.
+        float outer_cut_off;   ///< Spot light outer cone half-angle in degrees.
 
-        float shadow_box_size;
+        float shadow_box_size;   ///< Orthographic half-size for single-map directional shadows (<= 0 falls back to 20.0f).
 
         // Cascaded shadow maps (directional lights only).
         uint8_t shadow_cascade_count;
@@ -97,7 +103,9 @@ namespace Prism
         bool IsActive() const { return this->is_active; }
 
 
+        /// Enables cascaded shadow maps (clamping `cascade_count` to `[2, 4]`).
         void SetCascadedShadows(uint8_t cascade_count, float max_distance, float split_lambda = 0.5f, float blend_fraction = 0.12f);
+        /// Reverts directional shadows to a single shadow map (`shadow_cascade_count = 1`).
         void DisableCascadedShadows();
     };
 
@@ -107,9 +115,10 @@ namespace Prism
     // Mesh Render Component Wrapper
     // ==========================================
 
+    /// Attaches a static mesh and material for rendering.
     struct PRISM_API MeshRendererComponent
     {
-        Prism::Entity entity; // The Entity that this component is attached to
+        Prism::Entity entity;   ///< The Entity that this component is attached to.
         bool is_active;
     private:
         void* raw_mesh_ptr;
@@ -135,9 +144,10 @@ namespace Prism
     // Skinned Mesh Render Component Wrapper
     // ==========================================
 
+    /// Attaches a skinned mesh, material, and driving animator entity.
     struct PRISM_API SkinnedMeshRendererComponent
     {
-        Prism::Entity entity; // The Entity that this component is attached to
+        Prism::Entity entity;   ///< The Entity that this component is attached to.
         bool is_active;
     private:
         void* raw_mesh_ptr;
@@ -168,7 +178,7 @@ namespace Prism
     // Camera Component Wrapper
     // ==========================================
 
-    // Defines what the camera wipes before drawing
+    /// Bitmask of buffers cleared by a camera before drawing.
     enum class CameraClearFlags : uint32_t
     {
         None    = 0,
@@ -200,20 +210,21 @@ namespace Prism
     }
 
 
+    /// Perspective camera component defining a render view and layer culling mask.
     struct PRISM_API CameraComponent
     {
-        Prism::Entity entity; // The Entity that this component is attached to
+        Prism::Entity entity;   ///< The Entity that this component is attached to.
         bool is_active;
-        float fov;
+        float fov;              ///< Vertical field of view in degrees (falls back to 60 if <= 0).
         float nearZ;
         float farZ;
         uint32_t culling_masks;
-        int render_order;
+        int render_order;       ///< Lower values render first.
         CameraClearFlags clear_flags;
-        uint32_t viewport_x;
-        uint32_t viewport_y;
-        uint32_t viewport_width;
-        uint32_t viewport_height;
+        uint32_t viewport_x;        ///< Overwritten to 0 each frame during view setup when frame size is nonzero.
+        uint32_t viewport_y;        ///< Overwritten to 0 each frame during view setup when frame size is nonzero.
+        uint32_t viewport_width;    ///< Overwritten to frame width each frame during view setup when nonzero.
+        uint32_t viewport_height;   ///< Overwritten to frame height each frame during view setup when nonzero.
 
 
         void SetActive(bool active) { this->is_active = active; }
@@ -238,6 +249,7 @@ namespace Prism
     // Rigidbody Wrapper
     // ==========================================
     
+    /// Force application mode for `RigidbodyComponent::AddForce*`.
     enum class ForceMode
     {
         Force,
@@ -246,9 +258,10 @@ namespace Prism
         VelocityChange
     };
 
+    /// Dynamic or kinematic rigidbody component paired with a collider.
     struct PRISM_API RigidbodyComponent
     {
-        Prism::Entity owner; // The Entity that this component is attached to
+        Prism::Entity owner;   ///< The Entity that this component is attached to.
         bool is_active;
     private:
         float mass;
@@ -282,6 +295,7 @@ namespace Prism
         bool GetFreezeRotationY() { return this->freeze_rot_y; }
         bool GetFreezeRotationZ() { return this->freeze_rot_z; }
         
+        /// Sets the collider's linear velocity (note: takes a non-const reference).
         void SetLinearVelocity(Prism::Vector3& velocity);
         void MovePosition(const Prism::Vector3& position);
         void AddForce(const Prism::Vector3& force, ForceMode mode = ForceMode::Force);
@@ -305,7 +319,7 @@ namespace Prism
     };
 
 
-    // Enum for built in and custom collision layers
+    /// Built-in and user-defined single collision layer bit.
     enum class CollisionLayer
     {
         COLLISION_LAYER_NONE      = 0,
@@ -331,7 +345,7 @@ namespace Prism
     };
 
 
-    // A collision mask is a set of layers. Values may be combined with bitwise OR.
+    /// Bitmask of collision layers a collider interacts with (combine with bitwise OR).
     enum class CollisionMask
     {
         COLLISION_MASK_NONE      = 0,
@@ -379,10 +393,11 @@ namespace Prism
     }
 
 
+    /// Base physics collider component (use `BoxColliderComponent`, `SphereColliderComponent`, or `MeshColliderComponent` to add).
     struct PRISM_API ColliderComponent
     {
     public:
-        Prism::Entity owner; // The Entity that this component is attached to
+        Prism::Entity owner;   ///< The Entity that this component is attached to.
         bool is_active;
         int type;
         bool is_trigger;
@@ -412,13 +427,16 @@ namespace Prism
 
 
 
+    /// Box collider view over `ColliderComponent`.
     struct PRISM_API BoxColliderComponent : public ColliderComponent
     {
+        /// Sets the collider's full box size (width, height, depth; halved internally for Box3D).
         void SetBoxExtents(const Prism::Vector3& new_extents);
     };
 
 
 
+    /// Sphere collider view over `ColliderComponent`.
     struct PRISM_API SphereColliderComponent : public ColliderComponent
     {
         void SetSphereRadius(float new_radius);
@@ -426,6 +444,7 @@ namespace Prism
 
 
 
+    /// Mesh collider view over `ColliderComponent`.
     struct PRISM_API MeshColliderComponent : public ColliderComponent
     {
         void SetMeshScale(const Prism::Vector3& new_scale);
@@ -438,9 +457,10 @@ namespace Prism
     // Audio Listener Wrapper
     // ==========================================
 
+    /// Listens and plays scene audio
     struct PRISM_API AudioListenerComponent 
     {
-        Prism::Entity entity; // The Entity that this component is attached to
+        Prism::Entity entity;   ///< The Entity that this component is attached to.
         bool is_active = true;
 
 
@@ -454,11 +474,12 @@ namespace Prism
     // Audio Source Wrapper
     // ==========================================
 
+    /// A source of audio that can play attached audio clips
     struct PRISM_API AudioSourceComponent 
     {
-        Prism::Entity entity;  // The Entity that this component is attached to
+        Prism::Entity entity;   ///< The Entity that this component is attached to.
         bool is_active = true;
-        Prism::AudioClip clip; // The loaded asset
+        Prism::AudioClip clip;  ///< The loaded audio clip
         
         float volume = 1.0f;
         float pitch = 1.0f;
@@ -482,9 +503,9 @@ namespace Prism
         void SetSpatial(bool spatial) { this->is_spatial = spatial; }
         void SetDistances(float min_dist, float max_dist) { this->min_distance = min_dist; this->max_distance = max_dist; }
 
-        // Helper functions so the user doesn't have to manually toggle booleans
-        
+        /// Flags playback to start on the next scene audio update.
         void Play() { is_playing = true; }
+        /// Flags playback to stop on the next scene audio update.
         void Stop() { is_playing = false; }
     };
 
@@ -494,10 +515,11 @@ namespace Prism
     // Animator Wrapper
     // ==========================================
 
+    /// Drives skeletal animation playback for a skeleton and animation clip.
     struct PRISM_API AnimatorComponent
     {
     public:
-        Prism::Entity entity; // The Entity that this component is attached to
+        Prism::Entity entity;   ///< The Entity that this component is attached to.
         bool is_active;
         
         void* raw_skeleton;
@@ -508,7 +530,7 @@ namespace Prism
         float playback_speed;
 
     private:
-        Prism::Matrix4 final_bone_matrices[256];
+        Prism::Matrix4* final_bone_matrices;
 
 
     public:
@@ -533,6 +555,7 @@ namespace Prism
     // Bone Attachment Wrapper
     // ==========================================
 
+    /// The bone structure of a skinned mesh
     struct PRISM_API BoneAttachmentComponent
     {
     public:
@@ -547,6 +570,7 @@ namespace Prism
         void SetActive(bool active) { this->is_active = active; }
         bool IsActive() const { return this->is_active; }
 
+        /// Sets `local_offset` from position, Euler angles in radians, and scale.
         void SetLocalOffset(const Prism::Vector3& position, const Prism::Vector3& rotationEuler, const Prism::Vector3& scale);
         void SetOffsetMatrix(const Prism::Matrix4& offset) { this->local_offset = offset; }
 
@@ -569,10 +593,11 @@ namespace Prism
     
     #define MAX_LINE_POINTS 1024
 
+    /// Renders a polyline strip or loop with interpolated thickness.
     struct PRISM_API LineRendererComponent
     {
     public:
-        Prism::Entity entity;
+        Prism::Entity entity;   ///< The Entity that this component is attached to.
         bool is_active;
         Prism::Vector3 points[MAX_LINE_POINTS];
         uint32_t point_count;
@@ -606,10 +631,11 @@ namespace Prism
     // Sprite Renderer Wrapper
     // ==========================================
 
+    /// Renders a tinted or textured quad sprite.
     struct PRISM_API SpriteRendererComponent
     {
     public:
-        Prism::Entity entity;
+        Prism::Entity entity;   ///< The Entity that this component is attached to.
         bool is_active;
         Prism::Color color;
     private:
@@ -627,16 +653,17 @@ namespace Prism
     // Text Renderer Wrapper
     // ==========================================
 
+    /// Renders a `TextScope` in 3D space aligned around the entity's origin.
     struct PRISM_API TextRendererComponent
     {
     public:
-        Prism::Entity entity;
+        Prism::Entity entity;   ///< The Entity that this component is attached to.
         bool is_active;
         Prism::TextScope text_scope;
-        float size_scale;                         // 0 = hidden, 1 = default size, 2 = double size (clamped when drawn)
+        float size_scale;                         ///< 0 = hidden, 1 = default size, 2 = double size (clamped when drawn).
         TextHorizontalAlign horizontal_align;
         TextVerticalAlign vertical_align;
-        bool is_lit;                              // false draws the exact text color, true shades it with scene lights and shadows
+        bool is_lit;                              ///< False draws unlit text color; true shades it with scene lights and shadows.
     private:
         void* raw_dynamic_mesh;
         void* raw_material;
@@ -653,16 +680,17 @@ namespace Prism
     // Local Reflection / Irradiance Probe
     // ==========================================
 
+    /// Local IBL reflection/irradiance probe volume.
     struct PRISM_API ReflectionProbeComponent
     {
     public:
-        Prism::Entity entity;
+        Prism::Entity entity;         ///< The Entity that this component is attached to.
         bool is_active;
-        Prism::Vector3 box_extents;
+        Prism::Vector3 box_extents;   ///< Local half-extents (scaled by entity world scale).
         float blend_distance;
         int32_t priority;
-        uint32_t capture_resolution;
-        uint32_t revision;
+        uint32_t capture_resolution;  ///< Cubemap face resolution in pixels.
+        uint32_t revision;            ///< Incremented by `MarkDirty()` to trigger recapture.
     private:
         bool dirty;
         bool captured;
@@ -683,6 +711,7 @@ namespace Prism
     // UI Canvas Wrapper
     // ==========================================
 
+    /// Scaling mode for a `UICanvasComponent`.
     enum class UICanvasScaleMode
     {
         UI_CANVAS_CONSTANT_PIXEL_SIZE = 0,
@@ -706,9 +735,10 @@ namespace Prism
 
 
 
+    /// Root retained UI container controlling draw order and layout scaling.
     struct PRISM_API UICanvasComponent
     {
-        Prism::Entity entity;
+        Prism::Entity entity;   ///< The Entity that this component is attached to.
         bool is_active;
         int sort_order;
         UICanvasScaleMode scale_mode;
@@ -732,9 +762,10 @@ namespace Prism
     // Rect Transform Wrapper
     // ==========================================
 
+    /// 2D layout rectangle required by retained UI components (normalized top-left anchor/pivot coordinates).
     struct PRISM_API RectTransformComponent
     {
-        Prism::Entity entity;
+        Prism::Entity entity;   ///< The Entity that this component is attached to.
     private:
         Prism::Vector2 anchor_min;
         Prism::Vector2 anchor_max;
@@ -770,9 +801,10 @@ namespace Prism
     // UI Image Wrapper
     // ==========================================
 
+    /// Retained UI overlay image.
     struct PRISM_API UIImageComponent
     {
-        Prism::Entity entity;
+        Prism::Entity entity;   ///< The Entity that this component is attached to.
         bool is_active;
     private:
         void* raw_texture;
@@ -793,9 +825,10 @@ namespace Prism
     // UI Text Wrapper
     // ==========================================
 
+    /// Retained UI overlay text block.
     struct PRISM_API UITextComponent
     {
-        Prism::Entity entity;
+        Prism::Entity entity;   ///< The Entity that this component is attached to.
         bool is_active;
     private:
         char text[256];
@@ -820,9 +853,10 @@ namespace Prism
     // UI Button Wrapper
     // ==========================================
     
+    /// Interactable retained UI button with per-state tint colors.
     struct PRISM_API UIButtonComponent
     {
-        Prism::Entity entity;
+        Prism::Entity entity;   ///< The Entity that this component is attached to.
         bool is_active;
         bool interactable;
         UIButtonState current_state;
