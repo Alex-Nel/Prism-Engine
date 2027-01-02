@@ -5,7 +5,7 @@
 
 extern "C"
 {
-    #include "core/mesh_core.h"
+    #include "core/resource_core.h"
     #include "assets/asset_manager.h"
 }
 

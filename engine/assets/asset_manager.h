@@ -3,6 +3,8 @@
 
 
 
+#include "core/resource_core.h"
+#include "core/animation_core.h"
 #include "core/mesh_core.h"
 #include "core/font_core.h"
 #include "render/render.h"
@@ -239,7 +241,7 @@ Mesh* Asset_GetBuiltinCube(AssetManager* am);
 /// Returns the lazily created built-in UV sphere (radius 0.5, 32x32 segments).
 Mesh* Asset_GetBuiltinSphere(AssetManager* am);
 
-/// Returns the lazily created 1x1 white fallback texture (assumes renderer handle ID 1).
+/// Returns the lazily created 1x1 white fallback texture.
 Texture* Asset_GetDefaultTexture(AssetManager* am);
 
 

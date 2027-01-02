@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "core/graphics_core.h"
+#include "core/resource_core.h"
 #include "core/mesh_core.h"
 #include "core/overlay_core.h"
 

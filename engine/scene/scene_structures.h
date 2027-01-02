@@ -4,6 +4,8 @@
 #include <stdint.h>
 
 #include "core/font_core.h"
+#include "core/resource_core.h"
+#include "core/animation_core.h"
 #include "core/mesh_core.h"
 #include "core/overlay_core.h"
 

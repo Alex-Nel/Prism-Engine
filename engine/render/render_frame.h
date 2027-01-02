@@ -4,7 +4,8 @@
 
 
 #include "render.h"
-#include "core/mesh_core.h"
+#include "core/resource_core.h"
+#include "core/animation_core.h"
 
 
 

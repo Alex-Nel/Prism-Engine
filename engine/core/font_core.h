@@ -3,6 +3,7 @@
 
 
 #include "external/stb_truetype.h"
+#include "resource_core.h"
 #include "mesh_core.h"
 #include "image_core.h"
 #include <stdbool.h>

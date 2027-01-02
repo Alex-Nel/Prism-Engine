@@ -4,19 +4,10 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "math_core.h"
-#include "color_core.h"
-
-#define MAX_NAME_LENGTH 256
-#define MAX_BONES 128
-#define MAX_BONE_INFLUENCE 4
+#include "resource_core.h"
+#include "animation_core.h"
 
 
-
-typedef struct { uint32_t id; } MeshHandle;
-typedef struct { uint32_t id; } TextureHandle;
-typedef struct { uint32_t id; } ShaderHandle;
-typedef struct { uint32_t id; } MaterialHandle;
-typedef struct { uint32_t id; } EnvironmentMapHandle;
 
 
 
@@ -54,15 +45,7 @@ typedef struct AABB
 
 
 
-// Identifies built-in engine primitives / fallback assets so serializers never confuse them with disk assets
-typedef enum BuiltinAssetId
-{
-    BUILTIN_ASSET_NONE = 0,
-    BUILTIN_ASSET_QUAD,
-    BUILTIN_ASSET_CUBE,
-    BUILTIN_ASSET_SPHERE,
-    BUILTIN_ASSET_DEFAULT_TEXTURE
-} BuiltinAssetId;
+
 
 
 
@@ -108,155 +91,6 @@ typedef struct SkinnedMesh
     // GPU handle
     MeshHandle gpu_handle;
 } SkinnedMesh;
-
-
-
-// Structure for a texture
-typedef struct Texture
-{
-    char name[MAX_NAME_LENGTH];
-    uint32_t id;
-    bool active;
-    BuiltinAssetId builtin_id;
-    TextureHandle gpu_handle;
-    int width, height, channels;
-} Texture;
-
-
-
-// Structure for a compiled shader
-typedef struct Shader
-{
-    char name[MAX_NAME_LENGTH];
-    uint32_t id;
-    bool active;
-    ShaderHandle gpu_handle;
-} Shader;
-
-
-
-// Structure for an environment map (IBL)
-typedef struct EnvironmentMap
-{
-    char name[MAX_NAME_LENGTH];
-    uint32_t id;
-    bool active;
-    EnvironmentMapHandle gpu_handle;
-} EnvironmentMap;
-
-
-
-// Properties for materials
-typedef struct MaterialProperties
-{
-    Color albedo_tint;
-    float metallic_factor;    // 0.0 = plastic,        1.0 = metal
-    float roughness_factor;   // 0.0 = perfect mirror, 1.0 = rough
-} MaterialProperties;
-
-
-
-// Structure for a material
-typedef struct Material
-{
-    char name[MAX_NAME_LENGTH];
-    uint32_t id;
-    bool active;
-    
-    Shader* shader;
-
-    Texture* albedo_texture;
-    Texture* normal_map;
-    Texture* metallic_map;   // White = metal, Black = non-metal
-    Texture* roughness_map;  // White = rough, Black = smooth
-    Texture* ao_map;         // White = unoccluded (1.0), Black = occluded (0.0)
-
-    MaterialProperties properties;
-    
-    MaterialHandle gpu_handle;
-} Material;
-
-
-
-
-
-// A single Vector keyframe on the timeline
-typedef struct VectorKey
-{
-    float time;
-    Vector3 value;
-} VectorKey;
-
-// A single Quaternion keyframe on the timeline
-typedef struct QuaternionKey
-{
-    float time;
-    Quaternion value;
-} QuaternionKey;
-
-
-
-// Represents the timeline for ONE specific bone
-typedef struct AnimationChannel
-{
-    char bone_name[MAX_NAME_LENGTH];
-    
-    VectorKey* positions;
-    uint32_t position_count;
-    
-    QuaternionKey* rotations;
-    uint32_t rotation_count;
-    
-    VectorKey* scales;
-    uint32_t scale_count;
-} AnimationChannel;
-
-
-
-// Represents a full animation
-typedef struct AnimationClip
-{
-    char name[MAX_NAME_LENGTH];
-    float duration_ticks;
-    float ticks_per_second;
-    
-    AnimationChannel* channels;
-    uint32_t channel_count;
-} AnimationClip;
-
-
-
-
-
-// Represents a single bone in the skeleton
-typedef struct BoneInfo
-{
-    char name[MAX_NAME_LENGTH];
-    Matrix4 inverse_bind; // The matrix that transforms a vertex from Mesh Space to Bone Space
-} BoneInfo;
-
-
-
-// One node of a complete skeleton
-typedef struct SkeletonNode
-{
-    char name[MAX_NAME_LENGTH];
-    Matrix4 default_local_transform;
-    
-    struct SkeletonNode* children;
-    uint32_t child_count;
-} SkeletonNode;
-
-
-
-// The Skeleton Asset (Shared by all meshes in a model)
-typedef struct Skeleton
-{
-    BoneInfo bones[MAX_BONES];
-    uint32_t bone_count;
-
-    SkeletonNode* root_node;
-} Skeleton;
 
 
 

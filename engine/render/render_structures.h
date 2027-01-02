@@ -4,6 +4,7 @@
 
 
 #include "core/math_core.h"
+#include "core/resource_core.h"
 #include "core/mesh_core.h"
 #include "core/color_core.h"
 

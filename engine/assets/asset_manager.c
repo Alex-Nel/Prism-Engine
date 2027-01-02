@@ -8,6 +8,8 @@
 
 #include "asset_manager.h"
 #include "core/io_core.h"
+#include "core/resource_core.h"
+#include "core/animation_core.h"
 #include "core/mesh_core.h"
 #include "core/image_core.h"
 #include "core/log_core.h"
@@ -1843,7 +1845,11 @@ Texture* Asset_GetDefaultTexture(AssetManager* am)
     if (am->default_texture != NULL)
         return am->default_texture;
 
-    TextureHandle handle = (TextureHandle){ 1 };
+    unsigned char white_pixel[4] = { 255, 255, 255, 255 };
+    TextureHandle handle = Render_CreateTexture2D(am->renderer, white_pixel, 1, 1, 4);
+
+    if (handle.id == 0)
+        return NULL;
 
     Texture* t = FindFreeTextureSlot(am);
     if (t)
@@ -1857,6 +1863,10 @@ Texture* Asset_GetDefaultTexture(AssetManager* am)
         t->channels = 4;
 
         am->default_texture = t;
+    }
+    else
+    {
+        Render_DestroyTexture(am->renderer, handle);
     }
 
     return am->default_texture;

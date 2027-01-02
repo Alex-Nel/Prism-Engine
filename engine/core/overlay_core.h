@@ -4,7 +4,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
-#include "mesh_core.h"
+#include "resource_core.h"
 
 
 
