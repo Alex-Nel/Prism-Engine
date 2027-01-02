@@ -63,7 +63,7 @@ float CalculatePointShadow(vec3 fragPos)
     float bias = 0.07;
     int samples = 20;
     float viewDistance = length(u_ViewPosGamma.xyz - fragPos);
-    float diskRadius = (1.0 + (viewDistance / farPlane)) / 25.0;
+    float diskRadius = (1.0 + min(viewDistance / farPlane, 1.0)) / 25.0;
 
     // Add a tiny bit of noise to the radius to shatter the bands
     float noise = InterleavedGradientNoise(gl_FragCoord.xy);

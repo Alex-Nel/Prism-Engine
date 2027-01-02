@@ -320,6 +320,16 @@ static float OpenGL_LocalLightRadius(Color color, float intensity, float constan
 
 
 
+// Clamps a local light's radius to a valid shadow projection far plane (> 0.1f near plane).
+static float OpenGL_LocalLightShadowFarPlane(float radius)
+{
+    return fmaxf(radius, 0.5f);
+}
+
+
+
+
+
 // Determines if a sphere intersects with a given frustum
 static bool OpenGL_SphereIntersectsFrustum(const Frustum* frustum, Vector3 center, float radius)
 {
@@ -599,19 +609,31 @@ static void OpenGL_UploadLightingUBO(OpenGL_Backend* internal)
         block.point_lights[i].color_radius[0] = pl->color.r;
         block.point_lights[i].color_radius[1] = pl->color.g;
         block.point_lights[i].color_radius[2] = pl->color.b;
-        block.point_lights[i].color_radius[3] = OpenGL_LocalLightRadius(pl->color, pl->intensity, pl->constant, pl->linear, pl->quadratic);
+        float light_radius = OpenGL_LocalLightRadius(pl->color, pl->intensity, pl->constant, pl->linear, pl->quadratic);
+        block.point_lights[i].color_radius[3] = light_radius;
         block.point_lights[i].attenuation[0] = pl->constant;
         block.point_lights[i].attenuation[1] = pl->linear;
         block.point_lights[i].attenuation[2] = pl->quadratic;
-        block.point_lights[i].attenuation[3] = 100.0f;
+        block.point_lights[i].attenuation[3] = OpenGL_LocalLightShadowFarPlane(light_radius);;
         block.point_lights[i].shadow[0] = -1;
     }
 
     uint32_t spot_count = s->spot_light_count;
     if (spot_count > OPENGL_FORWARD_MAX_SPOT_LIGHTS) spot_count = OPENGL_FORWARD_MAX_SPOT_LIGHTS;
+    int shadow_spot_index = 0;
     for (uint32_t i = 0; i < spot_count; i++)
     {
         const SpotLightData* sl = &s->spot_lights[i];
+
+        int32_t shadow_idx = -1;
+        Matrix4 gl_spot_matrix = Matrix4Identity();
+        if (s->settings.enable_shadows && sl->casts_shadows && shadow_spot_index < MAX_SHADOW_CASTING_SPOTLIGHTS)
+        {
+            gl_spot_matrix = OpenGL_ProjectionToGL(s->spot_light_matrices[shadow_spot_index]);
+            shadow_idx = shadow_spot_index;
+            shadow_spot_index++;
+        }
+
         block.spot_lights[i].pos_intensity[0] = sl->position.x;
         block.spot_lights[i].pos_intensity[1] = sl->position.y;
         block.spot_lights[i].pos_intensity[2] = sl->position.z;
@@ -628,8 +650,8 @@ static void OpenGL_UploadLightingUBO(OpenGL_Backend* internal)
         block.spot_lights[i].attenuation_rad[1] = sl->linear;
         block.spot_lights[i].attenuation_rad[2] = sl->quadratic;
         block.spot_lights[i].attenuation_rad[3] = OpenGL_LocalLightRadius(sl->color, sl->intensity, sl->constant, sl->linear, sl->quadratic);
-        block.spot_lights[i].light_space_matrix = Matrix4Identity();
-        block.spot_lights[i].shadow[0] = -1;
+        block.spot_lights[i].light_space_matrix = gl_spot_matrix;
+        block.spot_lights[i].shadow[0] = shadow_idx;
     }
 
     uint32_t cascade_count = s->shadow_cascade_count;
@@ -904,7 +926,9 @@ void OpenGL_ExecuteShadowPass(OpenGL_Backend* internal)
             if (outer_cos >  0.9999f) outer_cos =  0.9999f;
 
             float fov_rad = acosf(outer_cos) * 2.0f;
-            Matrix4 spotProj = Matrix4Perspective(fov_rad, 1.0f, 0.1f, 100.0f); // Adjust 100.0f to max distance - TODO: investigate this
+            float spot_radius = OpenGL_LocalLightRadius(sl->color, sl->intensity, sl->constant, sl->linear, sl->quadratic);
+            float spot_far = OpenGL_LocalLightShadowFarPlane(spot_radius);
+            Matrix4 spotProj = Matrix4Perspective(fov_rad, 1.0f, 0.1f, spot_far);
 
             // Create the View Matrix
             Vector3 target = {
@@ -965,8 +989,10 @@ void OpenGL_ExecuteShadowPass(OpenGL_Backend* internal)
             current_point_mesh = UINT32_MAX;
 
             // 90 Degree FOV forms a perfect box. Aspect ratio is 1.0f.
+            float light_radius = OpenGL_LocalLightRadius(pl->color, pl->intensity, pl->constant, pl->linear, pl->quadratic);
+            float shadow_far = OpenGL_LocalLightShadowFarPlane(light_radius);
             float fov_rad = 90.0f * (3.14159265359f / 180.0f);
-            Matrix4 shadowProj = OpenGL_ProjectionToGL(Matrix4Perspective(fov_rad, 1.0f, 0.1f, 100.0f)); // Adjust 100.0f to max distance
+            Matrix4 shadowProj = OpenGL_ProjectionToGL(Matrix4Perspective(fov_rad, 1.0f, 0.1f, shadow_far));
             Vector3 pos = pl->position;
 
             // The 6 directions of a Cubemap (Right, Left, Top, Bottom, Near, Far)
@@ -978,11 +1004,10 @@ void OpenGL_ExecuteShadowPass(OpenGL_Backend* internal)
             shadowTransforms[4] = Matrix4Multiply(shadowProj, Matrix4LookAt(pos, (Vector3){pos.x, pos.y, pos.z + 1.0f}, (Vector3){0.0f, -1.0f, 0.0f}));
             shadowTransforms[5] = Matrix4Multiply(shadowProj, Matrix4LookAt(pos, (Vector3){pos.x, pos.y, pos.z - 1.0f}, (Vector3){0.0f, -1.0f, 0.0f}));
 
-            float light_radius = OpenGL_LocalLightRadius(pl->color, pl->intensity, pl->constant, pl->linear, pl->quadratic);
-
             GLSL_PointShadowPassBlock pt_pass = {
-                .light_pos_far = { pos.x, pos.y, pos.z, 100.0f }
+                .light_pos_far = { pos.x, pos.y, pos.z, shadow_far }
             };
+
             OpenGL_UploadUBO(internal, OPENGL_UBO_PASS, &pt_pass, sizeof(pt_pass));
 
 
@@ -1363,7 +1388,7 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
         GLSL_PointLight pt_block = {
             .pos_intensity = { pl->position.x, pl->position.y, pl->position.z, pl->intensity },
             .color_radius  = { pl->color.r, pl->color.g, pl->color.b, radius },
-            .attenuation   = { pl->constant, pl->linear, pl->quadratic, 100.0f },
+            .attenuation   = { pl->constant, pl->linear, pl->quadratic, OpenGL_LocalLightShadowFarPlane(radius) },
             .shadow        = { shadow_idx, 0, 0, 0 }
         };
         OpenGL_UploadUBO(internal, OPENGL_UBO_PASS, &pt_block, sizeof(pt_block));
@@ -1560,6 +1585,8 @@ static void OpenGL_RenderCommandBatchMode(OpenGL_Backend* internal, uint32_t sta
     glBindTexture(GL_TEXTURE_2D, internal->state.settings.enable_ssao ? internal->ssao.ssaoColorBufferBlur : internal->ssao.fallbackWhiteTexture);
     glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_SHADOW_DIR);
     glBindTexture(GL_TEXTURE_2D_ARRAY, internal->shadow.depthMapTextureArray);
+    glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_SHADOW_SPOT);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, internal->shadow.spotDepthMapTextureArray);
 
     for (uint32_t i = start_idx; i < end_idx; i++)
     {

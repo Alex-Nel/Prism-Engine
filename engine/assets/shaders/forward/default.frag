@@ -26,6 +26,7 @@ struct Material
 uniform Material u_Material;
 
 uniform sampler2DArrayShadow shadowMap;
+uniform sampler2DArrayShadow spotShadowMap;
 uniform sampler2D ssaoMap;
 
 
@@ -273,6 +274,57 @@ float ShadowCalculation(vec3 fragPos, vec3 normal, vec3 lightDir)
 
 
 
+// Calculates if the pixel is in a spotlight's shadow (0.0 = bright, 1.0 = shadowed)
+float CalculateSpotShadow(SpotLight light, vec3 fragPos, vec3 normal, vec3 lightDir)
+{
+    float receiveShadows = u_DrawFlags.x;
+    if (light.shadow.x < 0 || receiveShadows < 0.5)
+        return 0.0;
+
+    // A standard perspective shadow bias
+    float NdotL = max(dot(normal, lightDir), 0.0);
+    vec3 offsetPos = fragPos + normal * (0.05 * (1.0 - NdotL) + 0.01);
+    
+    vec4 fragPosLightSpace = light.lightSpaceMatrix * vec4(offsetPos, 1.0);
+    if (fragPosLightSpace.w <= 0.0)
+        return 0.0;
+    
+    vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
+    projCoords = projCoords * 0.5 + 0.5;
+    
+    if (projCoords.z < 0.0 || projCoords.z > 1.0 ||
+        projCoords.x < 0.0 || projCoords.x > 1.0 ||
+        projCoords.y < 0.0 || projCoords.y > 1.0)
+        return 0.0;
+    
+    // Apply bias to the Z coordinate
+    projCoords.z -= 0.0005;
+    
+    float shadow = 0.0;
+    vec2 texelSizeUV = 1.0 / vec2(textureSize(spotShadowMap, 0).xy);
+    
+    float noise = InterleavedGradientNoise(gl_FragCoord.xy);
+    float phi = noise * 6.28318530718;
+    int NUM_SAMPLES = 16;
+    float filterRadius = 2.0;
+    
+    for (int i = 0; i < 16; i++)
+    {
+        vec2 offset = VogelDiskSample(i, NUM_SAMPLES, phi) * texelSizeUV * filterRadius;
+        vec2 sampleUV = projCoords.xy + offset;
+
+        if (sampleUV.x < 0.0 || sampleUV.x > 1.0 || sampleUV.y < 0.0 || sampleUV.y > 1.0)
+            continue;
+        
+        float lit = texture(spotShadowMap, vec4(sampleUV, float(light.shadow.x), projCoords.z));
+        shadow += 1.0 - lit;
+    }
+    
+    return (shadow / float(NUM_SAMPLES)) * receiveShadows;
+}
+
+
+
 
 
 // ==========================================
@@ -430,7 +482,9 @@ vec3 CalcSpotLight(SpotLight light, vec3 normal, vec3 fragPos, vec3 viewDir, vec
     kD *= 1.0 - metallic; 
 
     float NdotL = max(dot(normal, lightDir), 0.0);
-    return (kD * albedo + specular) * radiance * NdotL;
+    vec3 Lo = (kD * albedo + specular) * radiance * NdotL;
+    float shadow = CalculateSpotShadow(light, fragPos, normal, lightDir);
+    return (1.0 - shadow) * Lo;
 }
 
 
