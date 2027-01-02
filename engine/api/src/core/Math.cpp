@@ -266,6 +266,12 @@ namespace Prism
     Matrix4 Matrix4::RotateX(float r) {
         return FromCore(::Matrix4RotateX(r));
     }
+    Matrix4 Matrix4::RotateY(float r) {
+        return FromCore(::Matrix4RotateY(r));
+    }
+    Matrix4 Matrix4::RotateZ(float r) {
+        return FromCore(::Matrix4RotateZ(r));
+    }
     Matrix4 Matrix4::FromQuaternion(const Quaternion& q) {
         return FromCore(::Matrix4FromQuaternion({q.x, q.y, q.z, q.w}));
     }

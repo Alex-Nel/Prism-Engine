@@ -110,6 +110,58 @@ void Image_Rotate90CW(ImageData* img)
 
 
 
+// Rotates an image's raw pixel array 90 degrees counter-clockwise
+void Image_Rotate90CCW(ImageData* img)
+{
+    if (!img || !img->pixels)
+        return;
+
+    int w = img->width;
+    int h = img->height;
+    int c = img->channels;
+
+    if (w <= 0 || h <= 0 || c <= 0)
+        return;
+
+    // Allocate a new buffer for the rotated pixels
+    unsigned char* rotated_pixels = (unsigned char*)malloc((size_t)w * (size_t)h * (size_t)c);
+
+    if (!rotated_pixels)
+        return;
+
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            // Calculate the new X and Y for a 90-degree counter-clockwise rotation
+            int new_x = y;
+            int new_y = w - 1 - x;
+
+            // Calculate 1D array indices
+            int old_index = (y * w + x) * c;
+            int new_index = (new_y * h + new_x) * c;
+
+            // Copy the pixel data (handles 3 or 4 channels automatically)
+            for (int i = 0; i < c; i++)
+            {
+                rotated_pixels[new_index + i] = img->pixels[old_index + i];
+            }
+        }
+    }
+
+    // Free the old array and assign the new one!
+    free(img->pixels);
+    img->pixels = rotated_pixels;
+
+    // Swap the width and height
+    img->width = h;
+    img->height = w;
+}
+
+
+
+
+
 // Free's the image data from memory
 void Image_Free(ImageData* data)
 {

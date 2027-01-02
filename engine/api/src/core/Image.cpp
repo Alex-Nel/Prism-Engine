@@ -32,6 +32,19 @@ namespace Prism
         channels = raw.channels;
     }
 
+    void Image::Rotate90CCW()
+    {
+        if (!pixels || width <= 0 || height <= 0 || channels <= 0)
+            return;
+
+        ::ImageData raw = { static_cast<unsigned char*>(pixels), width, height, channels };
+        ::Image_Rotate90CCW(&raw);
+        pixels = raw.pixels;
+        width = raw.width;
+        height = raw.height;
+        channels = raw.channels;
+    }
+
     Image Image::Load(const std::string& filepath, bool inverted) 
     {
         ::ImageData raw = ::Image_Load(filepath.c_str(), inverted);

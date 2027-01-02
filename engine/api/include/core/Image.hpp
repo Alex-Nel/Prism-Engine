@@ -26,6 +26,9 @@ namespace Prism
         /// Rotates the image 90 degrees clockwise in place (no-op if empty or invalid dimensions).
         void Rotate90CW();
 
+        /// Rotates the image 90 degrees counter-clockwise in place (no-op if empty or invalid dimensions).
+        void Rotate90CCW();
+
         /// Loads an image file into CPU memory (release with `Free()`).
         /// @param inverted When true (default), flips vertically on load for bottom-up UV coordinates.
         static Image Load(const std::string& filepath, bool inverted = true);

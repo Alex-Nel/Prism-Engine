@@ -62,6 +62,12 @@ Matrix4 Matrix4Scale(Vector3 s);
 /// Builds a right-handed rotation matrix around the +X axis by `r` radians.
 Matrix4 Matrix4RotateX(float r);
 
+/// Builds a right-handed rotation matrix around the +Y axis by `r` radians.
+Matrix4 Matrix4RotateY(float r);
+
+/// Builds a right-handed rotation matrix around the +Z axis by `r` radians.
+Matrix4 Matrix4RotateZ(float r);
+
 /// Transforms point `v` (`w = 1`) by `m`, discarding the resulting `w` (no perspective divide).
 Vector3 Matrix4MultiplyVector3(Matrix4 m, Vector3 v);
 

@@ -35,6 +35,10 @@ ImageData Image_LoadFromMemory(const unsigned char* buffer, int length, bool inv
 /// No-op if `img` or `img->pixels` is NULL, dimensions/channels are non-positive, or allocation fails.
 void Image_Rotate90CW(ImageData* img);
 
+/// Rotates an image's pixel buffer 90 degrees counter-clockwise in place, swapping `width` and `height`.
+/// No-op if `img` or `img->pixels` is NULL, dimensions/channels are non-positive, or allocation fails.
+void Image_Rotate90CCW(ImageData* img);
+
 /// Frees the pixel buffer and sets `data->pixels` to NULL (leaves dimensions unchanged).
 void Image_Free(ImageData* data);
 

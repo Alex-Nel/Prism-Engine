@@ -376,7 +376,7 @@ Matrix4 Matrix4Scale(Vector3 s)
 
 
 //
-// Rotate a matrix by an angle.
+// Rotate a matrix by an angle around the +X axis.
 //
 Matrix4 Matrix4RotateX(float r)
 {
@@ -384,6 +384,36 @@ Matrix4 Matrix4RotateX(float r)
     float c = cosf(r), s = sinf(r);
     m.m11 = c;  m.m12 = -s;
     m.m21 = s;  m.m22 = c;
+
+    return m;
+}
+
+
+
+//
+// Rotate a matrix by an angle around the +Y axis.
+//
+Matrix4 Matrix4RotateY(float r)
+{
+    Matrix4 m = Matrix4Identity();
+    float c = cosf(r), s = sinf(r);
+    m.m00 = c;  m.m02 = s;
+    m.m20 = -s; m.m22 = c;
+
+    return m;
+}
+
+
+
+//
+// Rotate a matrix by an angle around the +Z axis.
+//
+Matrix4 Matrix4RotateZ(float r)
+{
+    Matrix4 m = Matrix4Identity();
+    float c = cosf(r), s = sinf(r);
+    m.m00 = c;  m.m01 = -s;
+    m.m10 = s;  m.m11 = c;
 
     return m;
 }

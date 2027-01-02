@@ -266,6 +266,10 @@ namespace Prism
         static Matrix4 Scale(const Vector3& s);
         /// Builds a right-handed rotation matrix around +X by `r` radians.
         static Matrix4 RotateX(float r);
+        /// Builds a right-handed rotation matrix around +Y by `r` radians.
+        static Matrix4 RotateY(float r);
+        /// Builds a right-handed rotation matrix around +Z by `r` radians.
+        static Matrix4 RotateZ(float r);
         /// Builds a rotation matrix from a unit quaternion.
         static Matrix4 FromQuaternion(const Quaternion& q);
         /// Builds a TRS matrix (`Translate * Rotate * Scale`).
