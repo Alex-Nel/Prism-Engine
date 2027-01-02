@@ -30,9 +30,26 @@ namespace Prism
     float Vector2::Dot(const Vector2& a, const Vector2& b) {
         return ::Vector2Dot({a.x, a.y}, {b.x, b.y});
     }
+    float Vector2::Cross(const Vector2& a, const Vector2& b) {
+        return ::Vector2Cross({a.x, a.y}, {b.x, b.y});
+    }
+    Vector2 Vector2::Negate(const Vector2& v) {
+        ::Vector2 raw = ::Vector2Negate({v.x, v.y});
+        return Vector2(raw.x, raw.y);
+    }
+    float Vector2::Length(const Vector2& v) {
+        return ::Vector2Length({v.x, v.y});
+    }
     Vector2 Vector2::Lerp(const Vector2& start, const Vector2& end, float t) {
         ::Vector2 raw = ::Vector2Lerp({start.x, start.y}, {end.x, end.y}, t);
         return Vector2(raw.x, raw.y);
+    }
+    Vector2 Vector2::Slerp(const Vector2& start, const Vector2& end, float t) {
+        ::Vector2 raw = ::Vector2Slerp({start.x, start.y}, {end.x, end.y}, t);
+        return Vector2(raw.x, raw.y);
+    }
+    float Vector2::Distance(const Vector2& a, const Vector2& b) {
+        return ::Vector2Distance({a.x, a.y}, {b.x, b.y});
     }
 
 
@@ -65,6 +82,10 @@ namespace Prism
     }
     Vector3 Vector3::Lerp(const Vector3& start, const Vector3& end, float t) {
         ::Vector3 raw = ::Vector3Lerp({start.x, start.y, start.z}, {end.x, end.y, end.z}, t);
+        return Vector3(raw.x, raw.y, raw.z);
+    }
+    Vector3 Vector3::Slerp(const Vector3& start, const Vector3& end, float t) {
+        ::Vector3 raw = ::Vector3Slerp({start.x, start.y, start.z}, {end.x, end.y, end.z}, t);
         return Vector3(raw.x, raw.y, raw.z);
     }
     float Vector3::Distance(const Vector3& a, const Vector3& b) {
@@ -133,6 +154,15 @@ namespace Prism
         ::Quaternion raw = ::QuaternionInverse({x, y, z, w});
         return Quaternion(raw.x, raw.y, raw.z, raw.w);
     }
+    float Quaternion::GetPitch() const {
+        return ::GetPitchFromQuaternion({x, y, z, w});
+    }
+    float Quaternion::GetYaw() const {
+        return ::GetYawFromQuaternion({x, y, z, w});
+    }
+    float Quaternion::GetRoll() const {
+        return ::GetRollFromQuaternion({x, y, z, w});
+    }
     Vector3 Quaternion::ToEuler() const {
         ::Vector3 raw = ::QuaternionToEuler({x, y, z, w});
         return Vector3(raw.x, raw.y, raw.z);
@@ -155,6 +185,10 @@ namespace Prism
     }
     Quaternion Quaternion::FromAxisAngle(const Vector3& axis, float angle) {
         ::Quaternion raw = ::QuaternionFromAxisAngle(axis.x, axis.y, axis.z, angle);
+        return Quaternion(raw.x, raw.y, raw.z, raw.w);
+    }
+    Quaternion Quaternion::Lerp(const Quaternion& q1, const Quaternion& q2, float t) {
+        ::Quaternion raw = ::QuaternionLerp(::Quaternion{q1.x, q1.y, q1.z, q1.w}, ::Quaternion{q2.x, q2.y, q2.z, q2.w}, t);
         return Quaternion(raw.x, raw.y, raw.z, raw.w);
     }
     Quaternion Quaternion::Slerp(const Quaternion& q1, const Quaternion& q2, float t) {
@@ -207,14 +241,12 @@ namespace Prism
     Matrix4 Matrix4::Transposed() const {
         return FromCore(::Matrix4Transpose(ToCore(*this)));
     }
-    
     void Matrix4::Inverse() {
         *this = FromCore(::Matrix4Inverse(ToCore(*this)));
     }
     Matrix4 Matrix4::Inversed() const {
         return FromCore(::Matrix4Inverse(ToCore(*this)));
     }
-
     Quaternion Matrix4::ToQuaternion() const {
         ::Quaternion raw = ::QuaternionFromMatrix(ToCore(*this));
         return Quaternion(raw.x, raw.y, raw.z, raw.w);
@@ -222,7 +254,6 @@ namespace Prism
     void Matrix4::ToArray(float out[16]) const {
         ::Matrix4ToArray(ToCore(*this), out);
     }
-
     Matrix4 Matrix4::Identity() {
         return Matrix4();
     }
@@ -235,7 +266,9 @@ namespace Prism
     Matrix4 Matrix4::RotateX(float r) {
         return FromCore(::Matrix4RotateX(r));
     }
-    
+    Matrix4 Matrix4::FromQuaternion(const Quaternion& q) {
+        return FromCore(::Matrix4FromQuaternion({q.x, q.y, q.z, q.w}));
+    }
     Matrix4 Matrix4::CreateTransform(const Vector3& pos, const Quaternion& rot, const Vector3& scale) {
         return FromCore(::Matrix4CreateTransform({pos.x, pos.y, pos.z}, {rot.x, rot.y, rot.z, rot.w}, {scale.x, scale.y, scale.z}));
     }

@@ -25,11 +25,19 @@ namespace Prism
 
         inline Vector2 operator+(const Vector2& b) const { return Vector2(x + b.x, y + b.y); }
         inline Vector2 operator-(const Vector2& b) const { return Vector2(x - b.x, y - b.y); }
+        inline Vector2 operator*(const Vector2& b) const { return Vector2(x * b.x, y * b.y); }
         inline Vector2 operator*(float s) const { return Vector2(x * s, y * s); }
+        inline Vector2 operator/(float s) const { return (s == 0.0f) ? Vector2() : Vector2(x / s, y / s); }
         
         inline Vector2& operator+=(const Vector2& b) { x += b.x; y += b.y; return *this; }
         inline Vector2& operator-=(const Vector2& b) { x -= b.x; y -= b.y; return *this; }
+        inline Vector2& operator*=(const Vector2& b) { x *= b.x; y *= b.y; return *this; }
         inline Vector2& operator*=(float s) { x *= s; y *= s; return *this; }
+        inline Vector2& operator/=(float s) {
+            if (s == 0.0f) { x = 0.0f; y = 0.0f; }
+            else { x /= s; y /= s; }
+            return *this;
+        }
 
 
 
@@ -39,7 +47,14 @@ namespace Prism
         Vector2 Normalized() const;
 
         static float Dot(const Vector2& a, const Vector2& b);
+        /// Returns the 2D perp-dot / determinant scalar (`a.x * b.y - a.y * b.x`).
+        static float Cross(const Vector2& a, const Vector2& b);
+        static Vector2 Negate(const Vector2& v);
+        static float Length(const Vector2& v);
         static Vector2 Lerp(const Vector2& start, const Vector2& end, float t);
+        /// Spherically interpolates direction and linearly interpolates length by unclamped `t`.
+        static Vector2 Slerp(const Vector2& start, const Vector2& end, float t);
+        static float Distance(const Vector2& a, const Vector2& b);
     };
 
 
@@ -62,12 +77,19 @@ namespace Prism
         
         inline Vector3 operator+(const Vector3& b) const { return Vector3(x + b.x, y + b.y, z + b.z); }
         inline Vector3 operator-(const Vector3& b) const { return Vector3(x - b.x, y - b.y, z - b.z); }
+        inline Vector3 operator*(const Vector3& b) const { return Vector3(x * b.x, y * b.y, z * b.z); }
         inline Vector3 operator*(float s) const { return Vector3(x * s, y * s, z * s); }
-        inline Vector3 operator/(float s) const { return Vector3(x / s, y / s, z / s); }
+        inline Vector3 operator/(float s) const { return (s == 0.0f) ? Vector3() : Vector3(x / s, y / s, z / s); }
         
         inline Vector3& operator+=(const Vector3& b) { x += b.x; y += b.y; z += b.z; return *this; }
         inline Vector3& operator-=(const Vector3& b) { x -= b.x; y -= b.y; z -= b.z; return *this; }
+        inline Vector3& operator*=(const Vector3& b) { x *= b.x; y *= b.y; z *= b.z; return *this; }
         inline Vector3& operator*=(float s) { x *= s; y *= s; z *= s; return *this; }
+        inline Vector3& operator/=(float s) {
+            if (s == 0.0f) { x = 0.0f; y = 0.0f; z = 0.0f; }
+            else { x /= s; y /= s; z /= s; }
+            return *this;
+        }
 
 
         
@@ -81,6 +103,8 @@ namespace Prism
         static Vector3 Negate(const Vector3& v);
         static float Length(const Vector3& v);
         static Vector3 Lerp(const Vector3& start, const Vector3& end, float t);
+        /// Spherically interpolates direction and linearly interpolates length by unclamped `t`.
+        static Vector3 Slerp(const Vector3& start, const Vector3& end, float t);
         static float Distance(const Vector3& a, const Vector3& b);
     };
 
@@ -104,12 +128,19 @@ namespace Prism
         
         inline Vector4 operator+(const Vector4& b) const { return Vector4(x + b.x, y + b.y, z + b.z, w + b.w); }
         inline Vector4 operator-(const Vector4& b) const { return Vector4(x - b.x, y - b.y, z - b.z, w - b.w); }
+        inline Vector4 operator*(const Vector4& b) const { return Vector4(x * b.x, y * b.y, z * b.z, w * b.w); }
         inline Vector4 operator*(float s) const { return Vector4(x * s, y * s, z * s, w * s); }
-        inline Vector4 operator/(float s) const { return Vector4(x / s, y / s, z / s, w / s); }
+        inline Vector4 operator/(float s) const { return (s == 0.0f) ? Vector4() : Vector4(x / s, y / s, z / s, w / s); }
         
         inline Vector4& operator+=(const Vector4& b) { x += b.x; y += b.y; z += b.z; w += b.w; return *this; }
         inline Vector4& operator-=(const Vector4& b) { x -= b.x; y -= b.y; z -= b.z; w -= b.w; return *this; }
+        inline Vector4& operator*=(const Vector4& b) { x *= b.x; y *= b.y; z *= b.z; w *= b.w; return *this; }
         inline Vector4& operator*=(float s) { x *= s; y *= s; z *= s; w *= s; return *this; }
+        inline Vector4& operator/=(float s) {
+            if (s == 0.0f) { x = 0.0f; y = 0.0f; z = 0.0f; w = 0.0f; }
+            else { x /= s; y /= s; z /= s; w /= s; }
+            return *this;
+        }
 
 
         
@@ -149,6 +180,12 @@ namespace Prism
         Quaternion Normalized() const;
         void Inverse();
         Quaternion Inversed() const;
+        /// Extracts pitch in radians from this unit quaternion.
+        float GetPitch() const;
+        /// Extracts yaw in radians from this unit quaternion.
+        float GetYaw() const;
+        /// Extracts roll in radians from this unit quaternion.
+        float GetRoll() const;
         /// Converts this unit quaternion to Euler angles `(pitch, yaw, roll)` in radians.
         Vector3 ToEuler() const;
 
@@ -167,6 +204,8 @@ namespace Prism
         static Quaternion FromAxisAngle(float ax, float ay, float az, float angle);
         /// Builds a quaternion rotating `angle` radians around `axis` (normalized internally).
         static Quaternion FromAxisAngle(const Vector3& axis, float angle);
+        /// Normalized linear interpolation (nlerp) between `q1` and `q2` along the shortest arc at parameter `t`.
+        static Quaternion Lerp(const Quaternion& q1, const Quaternion& q2, float t);
         /// Spherical linear interpolation between unit quaternions `q1` and `q2` at parameter `t`.
         static Quaternion Slerp(const Quaternion& q1, const Quaternion& q2, float t);
     };
@@ -227,6 +266,8 @@ namespace Prism
         static Matrix4 Scale(const Vector3& s);
         /// Builds a right-handed rotation matrix around +X by `r` radians.
         static Matrix4 RotateX(float r);
+        /// Builds a rotation matrix from a unit quaternion.
+        static Matrix4 FromQuaternion(const Quaternion& q);
         /// Builds a TRS matrix (`Translate * Rotate * Scale`).
         static Matrix4 CreateTransform(const Vector3& pos, const Quaternion& rot, const Vector3& scale);
         static Matrix4 CreateView(const Vector3& pos, const Quaternion& rot);
