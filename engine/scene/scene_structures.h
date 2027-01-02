@@ -202,10 +202,15 @@ typedef struct CameraComponent
     int render_order; ///< Lower values render first.
     CameraClearFlags clear_flags;
 
-    uint32_t viewport_x;        ///< Overwritten to 0 each frame during view setup when frame size is nonzero.
-    uint32_t viewport_y;        ///< Overwritten to 0 each frame during view setup when frame size is nonzero.
-    uint32_t viewport_width;    ///< Overwritten to the frame width each frame during view setup when nonzero.
-    uint32_t viewport_height;   ///< Overwritten to the frame height each frame during view setup when nonzero.
+    float viewport_rect_x;      ///< Normalized left edge in `[0, 1]` (0 = left edge of output).
+    float viewport_rect_y;      ///< Normalized top edge in `[0, 1]` (0 = top edge of output).
+    float viewport_rect_width;  ///< Normalized width in `[0, 1]` (default `1.0f`).
+    float viewport_rect_height; ///< Normalized height in `[0, 1]` (default `1.0f`).
+    
+    uint32_t viewport_x;        ///< Resolved pixel left edge, updated each frame from `viewport_rect_x`.
+    uint32_t viewport_y;        ///< Resolved pixel top edge, updated each frame from `viewport_rect_y`.
+    uint32_t viewport_width;    ///< Resolved pixel width, updated each frame from `viewport_rect_width`.
+    uint32_t viewport_height;   ///< Resolved pixel height, updated each frame from `viewport_rect_height`.
 } CameraComponent;
 
 

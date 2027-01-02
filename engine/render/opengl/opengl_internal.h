@@ -40,6 +40,10 @@ typedef struct RenderState
     uint32_t window_height;
     uint32_t render_width;
     uint32_t render_height;
+    uint32_t viewport_x;      // Active view OpenGL bottom-left X in output pixels
+    uint32_t viewport_y;      // Active view OpenGL bottom-left Y in output pixels
+    uint32_t viewport_width;  // Active view width in output pixels
+    uint32_t viewport_height; // Active view height in output pixels
     GLuint output_fbo;     // Framebuffer the current view resolves into. 0 is the default framebuffer
     Matrix4 view_matrix;
     Matrix4 projection_matrix;
@@ -451,7 +455,7 @@ void OpenGL_GenerateLightSphere(OpenGL_Backend* internal);
 void OpenGL_InitPipelines(OpenGL_Backend* internal);
 
 /// Applies renderer settings, reallocating directional cascades or deferred targets when sizes change.
-/// @note `resolution_scale > 0` clamps to `[0.25, 1.0]`; `gamma <= 0.01` resets to `2.2f`; `exposure <= 0.001` keeps current.
+/// @note `resolution_scale > 0` clamps to `[0.25, 1.0]`; `gamma <= 0.01` and `exposure <= 0.001` keep current.
 void OpenGL_SetSettings(Renderer* r, const RendererSettings* settings);
 
 /// Returns the current OpenGL renderer settings (zeroed struct if `r` is NULL).

@@ -60,7 +60,7 @@ typedef struct GLSL_FrameBlock
     float   view_pos_gamma[4];  ///< `xyz` = viewPos, `w` = gamma.
     float   screen_tone[4];     ///< `xy` = screenSize, `z` = exposure, `w` = enableSSAO (0.0 or 1.0).
     float   ambient[4];         ///< `xyz` = globalAmbientColor, `w` = globalAmbientIllumination.
-    int32_t debug_params[4];    ///< `x` = iblDebugMode, `y` = hasGlobalIBL.
+    int32_t debug_params[4];    ///< `x` = iblDebugMode, `y` = hasGlobalIBL, `zw` = GL viewport origin `(x, y)` in pixels.
 } GLSL_FrameBlock;
 _Static_assert(sizeof(GLSL_FrameBlock) == 192, "GLSL_FrameBlock std140 size mismatch");
 

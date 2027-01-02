@@ -61,6 +61,10 @@ Renderer* OpenGL_Init(const RenderInitDesc* desc)
     internal->state.window_height = init_height;
     internal->state.render_width = init_width;
     internal->state.render_height = init_height;
+    internal->state.viewport_x = 0;
+    internal->state.viewport_y = 0;
+    internal->state.viewport_width = init_width;
+    internal->state.viewport_height = init_height;
     internal->state.settings.enable_ssao = true;
     internal->state.settings.enable_shadows = true;
     internal->state.settings.enable_lighting = true;
@@ -975,8 +979,6 @@ void OpenGL_SetSettings(Renderer* r, const RendererSettings* settings)
 
     if (settings->gamma > 0.01f)
         internal->state.settings.gamma = settings->gamma;
-    else
-        internal->state.settings.gamma = 2.2f;
 
     if (settings->exposure > 0.001f)
         internal->state.settings.exposure = settings->exposure;

@@ -541,6 +541,54 @@ uint32_t Engine_GatherVisibleGeometry(PrismEngine* engine, Scene* scene, Vector3
 
 
 
+// Resolves a camera's normalized viewport rectangle [0, 1] into pixel coordinates for the output frame
+static void Engine_ResolveCameraViewport(CameraComponent* cam, uint32_t frame_width, uint32_t frame_height)
+{
+    if (!cam || frame_width == 0 || frame_height == 0)
+        return;
+
+    float rx = cam->viewport_rect_x;
+    float ry = cam->viewport_rect_y;
+    float rw = cam->viewport_rect_width;
+    float rh = cam->viewport_rect_height;
+    
+    // Treat a completely zero-initialized rect (e.g., temporary cameras) as full-frame
+    if (rx == 0.0f && ry == 0.0f && rw <= 0.0f && rh <= 0.0f)
+    {
+        rw = 1.0f;
+        rh = 1.0f;
+    }
+    
+    if (rx < 0.0f) rx = 0.0f;
+    if (rx > 1.0f) rx = 1.0f;
+    if (ry < 0.0f) ry = 0.0f;
+    if (ry > 1.0f) ry = 1.0f;
+    if (rw < 0.0f) rw = 0.0f;
+    if (rh < 0.0f) rh = 0.0f;
+    
+    if (rx + rw > 1.0f) rw = 1.0f - rx;
+    if (ry + rh > 1.0f) rh = 1.0f - ry;
+    
+    uint32_t px = (uint32_t)(rx * (float)frame_width + 0.5f);
+    uint32_t py = (uint32_t)(ry * (float)frame_height + 0.5f);
+    uint32_t px2 = (uint32_t)((rx + rw) * (float)frame_width + 0.5f);
+    uint32_t py2 = (uint32_t)((ry + rh) * (float)frame_height + 0.5f);
+    
+    if (px > frame_width) px = frame_width;
+    if (py > frame_height) py = frame_height;
+    if (px2 > frame_width) px2 = frame_width;
+    if (py2 > frame_height) py2 = frame_height;
+    
+    cam->viewport_x = px;
+    cam->viewport_y = py;
+    cam->viewport_width = (px2 > px) ? (px2 - px) : 0;
+    cam->viewport_height = (py2 > py) ? (py2 - py) : 0;
+}
+
+
+
+
+
 // Fills the frame's shadow camera fields from a camera and its transform
 static void Engine_SetShadowCamera(RenderFrame* frame, Transform* cam_transform, const CameraComponent* cam)
 {
@@ -551,6 +599,8 @@ static void Engine_SetShadowCamera(RenderFrame* frame, Transform* cam_transform,
     frame->camera_near = cam->nearZ;
     frame->camera_far = cam->farZ;
     frame->camera_fov = cam->fov;
+    if (cam->viewport_height > 0 && cam->viewport_width > 0)
+        frame->camera_aspect = (float)cam->viewport_width / (float)cam->viewport_height;
 }
 
 
@@ -564,13 +614,12 @@ static void Engine_AppendView(PrismEngine* engine, Scene* scene, RenderFrame* fr
         return;
 
     Vector3 global_pos = Transform_GetGlobalPosition(cam_transform);
-    if (frame->width > 0 && frame->height > 0)
-    {
-        cam_comp->viewport_x = 0;
-        cam_comp->viewport_y = 0;
-        cam_comp->viewport_width = frame->width;
-        cam_comp->viewport_height = frame->height;
-    }
+    Engine_ResolveCameraViewport(cam_comp, frame->width, frame->height);
+
+    uint32_t viewport_w = cam_comp->viewport_width;
+    uint32_t viewport_h = cam_comp->viewport_height;
+    if (viewport_w == 0 || viewport_h == 0)
+        return;
 
     RenderFrameView* view_slot = RenderFrame_PushView(frame);
     if (!view_slot)
@@ -581,15 +630,16 @@ static void Engine_AppendView(PrismEngine* engine, Scene* scene, RenderFrame* fr
     view_slot->near_plane = cam_comp->nearZ;
     view_slot->far_plane = cam_comp->farZ;
 
-    uint32_t viewport_w = cam_comp->viewport_width;
-    uint32_t viewport_h = cam_comp->viewport_height;
-    
     view_slot->view.view_matrix = Matrix4Inverse(cam_transform->world_matrix);
     view_slot->view.projection_matrix = Camera_GetProjectionMatrix(cam_comp);
     view_slot->view.camera_pos = global_pos;
     view_slot->view.has_env_map = (cam_comp->clear_flags & CLEAR_COLOR) ? scene->has_env_map : false;
-    view_slot->view.window_width = viewport_w;
-    view_slot->view.window_height = viewport_h;
+    view_slot->view.window_width = frame->width > 0 ? frame->width : viewport_w;
+    view_slot->view.window_height = frame->height > 0 ? frame->height : viewport_h;
+    view_slot->view.viewport_x = cam_comp->viewport_x;
+    view_slot->view.viewport_y = cam_comp->viewport_y;
+    view_slot->view.viewport_width = viewport_w;
+    view_slot->view.viewport_height = viewport_h;
     view_slot->view.clear_flags = (RenderClearFlags)cam_comp->clear_flags;
     view_slot->view.clear_color = scene->background_color;
     view_slot->view.target = engine->host.output_target;
@@ -671,6 +721,11 @@ void Engine_BuildRenderFrame(PrismEngine* engine, Scene* scene, RenderFrame* fra
         cam_comp.farZ = camera->far_z;
         cam_comp.culling_masks = camera->culling_masks;
         cam_comp.clear_flags = CLEAR_COLOR | CLEAR_DEPTH;
+        cam_comp.viewport_rect_x = 0.0f;
+        cam_comp.viewport_rect_y = 0.0f;
+        cam_comp.viewport_rect_width = 1.0f;
+        cam_comp.viewport_rect_height = 1.0f;
+        Engine_ResolveCameraViewport(&cam_comp, frame->width, frame->height);
         
         Transform cam_transform = {0};
         cam_transform.world_matrix = Matrix4CreateTransform(camera->position, camera->rotation, (Vector3){1.0f, 1.0f, 1.0f});
@@ -691,18 +746,13 @@ void Engine_BuildRenderFrame(PrismEngine* engine, Scene* scene, RenderFrame* fra
         if (shadow_cam_id < MAX_ENTITIES && (scene->component_masks[shadow_cam_id] & COMPONENT_CAMERA))
         {
             // Keeps the main camera sized to the output even when inactive, for screen-point raycasts
-            CameraComponent* main_cam = &scene->cameras[shadow_cam_id];
-            if (frame->width > 0 && frame->height > 0)
-            {
-                main_cam->viewport_x = 0;
-                main_cam->viewport_y = 0;
-                main_cam->viewport_width = frame->width;
-                main_cam->viewport_height = frame->height;
-            }
+            Engine_ResolveCameraViewport(&scene->cameras[shadow_cam_id], frame->width, frame->height);
         }
         else
         {
             shadow_cam_id = camera_count > 0 ? active_cameras[0].entity_id : ENTITY_NONE;
+            if (shadow_cam_id != ENTITY_NONE)
+                Engine_ResolveCameraViewport(&scene->cameras[shadow_cam_id], frame->width, frame->height);
         }
 
         if (shadow_cam_id != ENTITY_NONE)

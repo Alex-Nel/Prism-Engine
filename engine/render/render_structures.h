@@ -424,6 +424,11 @@ typedef struct RenderView
     uint32_t window_width;
     uint32_t window_height;
 
+    uint32_t viewport_x;           ///< Top-left X in output pixels.
+    uint32_t viewport_y;           ///< Top-left Y in output pixels.
+    uint32_t viewport_width;       ///< Sub-viewport width in output pixels (0 defaults to full output width).
+    uint32_t viewport_height;      ///< Sub-viewport height in output pixels (0 defaults to full output height).
+
     Matrix4 view_matrix;
     Matrix4 projection_matrix;
     Vector3 camera_pos;

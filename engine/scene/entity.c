@@ -935,6 +935,10 @@ void Entity_AddCamera(Entity entity)
     cam->culling_masks = 0xFFFFFFFF;
     cam->render_order = 0;
     cam->clear_flags = CLEAR_COLOR | CLEAR_DEPTH;
+    cam->viewport_rect_x = 0.0f;
+    cam->viewport_rect_y = 0.0f;
+    cam->viewport_rect_width = 1.0f;
+    cam->viewport_rect_height = 1.0f;
     cam->viewport_x = 0;
     cam->viewport_y = 0;
     cam->viewport_width = 0;

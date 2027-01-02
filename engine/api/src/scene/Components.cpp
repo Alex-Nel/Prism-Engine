@@ -206,13 +206,25 @@ namespace Prism
             return false;
         return (this->culling_masks & (1u << layer_index)) != 0;
     }
-    void CameraComponent::SetViewportPosition(uint32_t x, uint32_t y) {
-        this->viewport_x = x;
-        this->viewport_y = y;
+    void CameraComponent::SetViewportRect(float x, float y, float width, float height) {
+        SetViewportPosition(x, y);
+        SetViewportSize(width, height);
     }
-    void CameraComponent::SetViewportSize(uint32_t width, uint32_t height) {
-        this->viewport_width = width;
-        this->viewport_height = height;
+    void CameraComponent::SetViewportPosition(float x, float y) {
+        if (x < 0.0f) x = 0.0f;
+        if (x > 1.0f) x = 1.0f;
+        if (y < 0.0f) y = 0.0f;
+        if (y > 1.0f) y = 1.0f;
+        this->viewport_rect_x = x;
+        this->viewport_rect_y = y;
+    }
+    void CameraComponent::SetViewportSize(float width, float height) {
+        if (width < 0.0f) width = 0.0f;
+        if (width > 1.0f) width = 1.0f;
+        if (height < 0.0f) height = 0.0f;
+        if (height > 1.0f) height = 1.0f;
+        this->viewport_rect_width = width;
+        this->viewport_rect_height = height;
     }
     void CameraComponent::SetFOV(float fov) {
         this->fov = fov;

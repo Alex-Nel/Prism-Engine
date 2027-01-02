@@ -546,7 +546,7 @@ void main()
     float ambientOcclusion = (u_MatTexFlags.w != 0) ? texture(u_Material.aoMap, TexCoord).r : 1.0; 
     if (u_ScreenTone.w > 0.5)
     {
-        vec2 screenUV = gl_FragCoord.xy / u_ScreenTone.xy;
+        vec2 screenUV = (gl_FragCoord.xy - vec2(u_DebugParams.zw)) / u_ScreenTone.xy;
         ambientOcclusion *= texture(ssaoMap, screenUV).r;
     }
 

@@ -57,24 +57,56 @@ static void EngineRenderThread_ExecuteFrame(PrismEngine* engine, Renderer* rende
             {
                 adjusted_views[i] = frame->views[i];
 
-                uint32_t view_width = output_width;
-                uint32_t view_height = output_height;
+                const RenderView* src_view = &frame->views[i].view;
+                uint32_t vp_x = 0;
+                uint32_t vp_y = 0;
+                uint32_t vp_w = output_width;
+                uint32_t vp_h = output_height;
 
-                if (frame->width > 0 && frame->views[i].view.window_width > 0)
-                    view_width = (uint32_t)(((uint64_t)frame->views[i].view.window_width * output_width) / frame->width);
-                
-                if (frame->height > 0 && frame->views[i].view.window_height > 0)
-                    view_height = (uint32_t)(((uint64_t)frame->views[i].view.window_height * output_height) / frame->height);
-                
-                if (view_width == 0) view_width = 1;
-                if (view_height == 0) view_height = 1;
+                if (frame->width > 0 && src_view->viewport_width > 0)
+                {
+                    uint32_t src_x2 = src_view->viewport_x + src_view->viewport_width;
+                    vp_x = (uint32_t)(((uint64_t)src_view->viewport_x * output_width + frame->width / 2) / frame->width);
+                    uint32_t vp_x2 = (uint32_t)(((uint64_t)src_x2 * output_width + frame->width / 2) / frame->width);
 
-                adjusted_views[i].view.window_width = view_width;
-                adjusted_views[i].view.window_height = view_height;
+                    if (vp_x > output_width) vp_x = output_width;
+                    if (vp_x2 > output_width) vp_x2 = output_width;
+                    
+                    vp_w = (vp_x2 > vp_x) ? (vp_x2 - vp_x) : 1;
+                }
+                else if (frame->width > 0 && src_view->window_width > 0)
+                {
+                    vp_w = (uint32_t)(((uint64_t)src_view->window_width * output_width) / frame->width);
+                    if (vp_w == 0) vp_w = 1;
+                }
+
+                if (frame->height > 0 && src_view->viewport_height > 0)
+                {
+                    uint32_t src_y2 = src_view->viewport_y + src_view->viewport_height;
+                    vp_y = (uint32_t)(((uint64_t)src_view->viewport_y * output_height + frame->height / 2) / frame->height);
+                    uint32_t vp_y2 = (uint32_t)(((uint64_t)src_y2 * output_height + frame->height / 2) / frame->height);
+
+                    if (vp_y > output_height) vp_y = output_height;
+                    if (vp_y2 > output_height) vp_y2 = output_height;
+                    
+                    vp_h = (vp_y2 > vp_y) ? (vp_y2 - vp_y) : 1;
+                }
+                else if (frame->height > 0 && src_view->window_height > 0)
+                {
+                    vp_h = (uint32_t)(((uint64_t)src_view->window_height * output_height) / frame->height);
+                    if (vp_h == 0) vp_h = 1;
+                }
+
+                adjusted_views[i].view.window_width = output_width;
+                adjusted_views[i].view.window_height = output_height;
+                adjusted_views[i].view.viewport_x = vp_x;
+                adjusted_views[i].view.viewport_y = vp_y;
+                adjusted_views[i].view.viewport_width = vp_w;
+                adjusted_views[i].view.viewport_height = vp_h;
 
                 if (adjusted_views[i].field_of_view > 0.0f && adjusted_views[i].near_plane > 0.0f && adjusted_views[i].far_plane > adjusted_views[i].near_plane)
                 {
-                    float aspect = (float)view_width / (float)view_height;
+                    float aspect = (float)vp_w / (float)vp_h;
                     float fov_radians = adjusted_views[i].field_of_view * (3.14159265358979323846f / 180.0f);
                     adjusted_views[i].view.projection_matrix = Matrix4Perspective(fov_radians, aspect, adjusted_views[i].near_plane, adjusted_views[i].far_plane);
                 }

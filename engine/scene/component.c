@@ -617,6 +617,32 @@ void Camera_SetFOV(CameraComponent* cam, float FOV)
 
 
 
+// Sets the normalized viewport rectangle in [0, 1] with (0, 0) at top-left
+void Camera_SetViewportRect(CameraComponent* cam, float x, float y, float width, float height)
+{
+    if (!cam)
+        return;
+
+    if (x < 0.0f) x = 0.0f;
+    if (x > 1.0f) x = 1.0f;
+    if (y < 0.0f) y = 0.0f;
+    if (y > 1.0f) y = 1.0f;
+    
+    if (width < 0.0f) width = 0.0f;
+    if (width > 1.0f) width = 1.0f;
+    if (height < 0.0f) height = 0.0f;
+    if (height > 1.0f) height = 1.0f;
+    
+    cam->viewport_rect_x = x;
+    cam->viewport_rect_y = y;
+    cam->viewport_rect_width = width;
+    cam->viewport_rect_height = height;
+}
+
+
+
+
+
 
 // Sets the culling mask of a camera
 void Camera_SetCullingMask(CameraComponent* cam, uint32_t mask)

@@ -1216,12 +1216,12 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
     if (!internal->state.settings.enable_lighting)
     {
         OpenGL_BindOutputFramebuffer(internal);
-        glViewport(0, 0, internal->state.window_width, internal->state.window_height);
+        glViewport((GLint)internal->state.viewport_x, (GLint)internal->state.viewport_y, (GLsizei)internal->state.viewport_width, (GLsizei)internal->state.viewport_height);
         GLuint post_prog = internal->shader_pool[internal->deferred.post_shader.id].program;
         glUseProgram(post_prog);
         glActiveTexture(GL_TEXTURE0 + OPENGL_TEX_SLOT_ALBEDO);
         glBindTexture(GL_TEXTURE_2D, internal->ssao.gAlbedoSpec);
-        OpenGL_UploadFrameUBO(internal, internal->state.window_width, internal->state.window_height);
+        OpenGL_UploadFrameUBO(internal, internal->state.viewport_width, internal->state.viewport_height);
         glBindVertexArray(internal->quad_vao);
         OpenGL_TrackedDrawArrays(internal, GL_TRIANGLES, 0, 6);
         return;
@@ -1457,7 +1457,7 @@ void ExecuteDeferredLightingPass(OpenGL_Backend* internal)
 
     // Convert the completed linear lighting buffer to the display color space.
     OpenGL_BindOutputFramebuffer(internal);
-    glViewport(0, 0, internal->state.window_width, internal->state.window_height);
+    glViewport((GLint)internal->state.viewport_x, (GLint)internal->state.viewport_y, (GLsizei)internal->state.viewport_width, (GLsizei)internal->state.viewport_height);
 
     GLuint post_prog = internal->shader_pool[internal->deferred.post_shader.id].program;
     glUseProgram(post_prog);
@@ -1559,13 +1559,18 @@ static void OpenGL_RenderCommandBatchMode(OpenGL_Backend* internal, uint32_t sta
         GLEnvironmentMap* global_env = OpenGL_GetEnvMap(internal, s->env_map);
         bool has_global_ibl = s->has_env_map && global_env && global_env->has_ibl;
 
+        uint32_t fb_w = probe_capture ? s->window_width : s->viewport_width;
+        uint32_t fb_h = probe_capture ? s->window_height : s->viewport_height;
+        int32_t vp_origin_x = probe_capture ? 0 : (int32_t)s->viewport_x;
+        int32_t vp_origin_y = probe_capture ? 0 : (int32_t)s->viewport_y;
+
         GLSL_FrameBlock frame_block = {
             .view = s->view_matrix,
             .projection = OpenGL_ProjectionToGL(s->projection_matrix),
             .view_pos_gamma = { s->camera_pos.x, s->camera_pos.y, s->camera_pos.z, s->settings.gamma },
             .screen_tone = {
-                (float)s->window_width,
-                (float)s->window_height,
+                (float)fb_w,
+                (float)fb_h,
                 s->settings.exposure > 0.001f ? s->settings.exposure : 1.0f,
                 (!probe_capture && s->settings.enable_ssao) ? 1.0f : 0.0f
             },
@@ -1575,7 +1580,7 @@ static void OpenGL_RenderCommandBatchMode(OpenGL_Backend* internal, uint32_t sta
                 s->global_ambient_color.b,
                 probe_capture ? 0.0f : s->global_ambient_illumination
             },
-            .debug_params = { 0, has_global_ibl ? 1 : 0, 0, 0 }
+            .debug_params = { 0, has_global_ibl ? 1 : 0, vp_origin_x, vp_origin_y }
         };
         OpenGL_UploadUBO(internal, OPENGL_UBO_FRAME, &frame_block, sizeof(frame_block));
     }
@@ -2236,7 +2241,7 @@ void OpenGL_DrawSkybox(OpenGL_Backend* internal)
 
 
 
-// Copies view state, resets baseline GL state, clears the output FBO, and binds the shadow array
+// Copies view state, resets baseline GL state, clears the output FBO within the active sub-viewport, and binds the shadow array
 static void OpenGL_PrepareView(OpenGL_Backend* internal, const RenderView* view)
 {
     internal->state.view_matrix = view->view_matrix;
@@ -2246,6 +2251,27 @@ static void OpenGL_PrepareView(OpenGL_Backend* internal, const RenderView* view)
     internal->state.clear_color = view->clear_color;
     internal->state.has_env_map = view->has_env_map;
     internal->state.output_fbo = OpenGL_GetRenderTargetFBO(internal, view->target);
+
+    uint32_t out_w = internal->state.window_width > 0 ? internal->state.window_width : view->window_width;
+    uint32_t out_h = internal->state.window_height > 0 ? internal->state.window_height : view->window_height;
+
+    uint32_t vp_x = view->viewport_x;
+    uint32_t vp_y = view->viewport_y;
+    uint32_t vp_w = view->viewport_width > 0 ? view->viewport_width : out_w;
+    uint32_t vp_h = view->viewport_height > 0 ? view->viewport_height : out_h;
+    
+    if (vp_x >= out_w) { vp_x = 0; vp_w = 0; }
+    else if (vp_w > out_w - vp_x) vp_w = out_w - vp_x;
+    if (vp_y >= out_h) { vp_y = 0; vp_h = 0; }
+    else if (vp_h > out_h - vp_y) vp_h = out_h - vp_y;
+    
+    // Convert top-left screen coordinates to OpenGL bottom-left coordinates
+    uint32_t gl_y = (vp_h > 0 && out_h >= vp_y + vp_h) ? (out_h - (vp_y + vp_h)) : 0;
+    
+    internal->state.viewport_x = vp_x;
+    internal->state.viewport_y = gl_y;
+    internal->state.viewport_width = vp_w;
+    internal->state.viewport_height = vp_h;
 
     // A host may share this context, so restore the state the clear and passes below rely on
     glDisable(GL_BLEND);
@@ -2273,9 +2299,12 @@ static void OpenGL_PrepareView(OpenGL_Backend* internal, const RenderView* view)
     {
         clear_mask |= GL_STENCIL_BUFFER_BIT;
     }
-    if (clear_mask != 0)
+    if (clear_mask != 0 && vp_w > 0 && vp_h > 0)
     {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor((GLint)vp_x, (GLint)gl_y, (GLsizei)vp_w, (GLsizei)vp_h);
         glClear(clear_mask);
+        glDisable(GL_SCISSOR_TEST);
     }
 
     // Bind the shadow map texture array to texture unit 1
@@ -2551,15 +2580,22 @@ static void OpenGL_ExecuteWorldPasses(OpenGL_Backend* internal, uint32_t transpa
 
     // --- Forward pipeline (For Skybox and Transparent Geometry) ---
 
-    // Upscale opaque depth with nearest sampling so native-resolution skybox and transparents depth-test against it.
+    // Upscale opaque depth with nearest sampling into this view's output sub-viewport so skybox and transparents depth-test against it.
+    GLint vp_x = (GLint)internal->state.viewport_x;
+    GLint vp_y = (GLint)internal->state.viewport_y;
+    GLsizei vp_w = (GLsizei)internal->state.viewport_width;
+    GLsizei vp_h = (GLsizei)internal->state.viewport_height;
+
     glBindFramebuffer(GL_READ_FRAMEBUFFER, internal->ssao.gBufferFBO);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, internal->state.output_fbo);
-    glBlitFramebuffer(0, 0, internal->state.render_width, internal->state.render_height,
-                      0, 0, internal->state.window_width, internal->state.window_height,
+    glBlitFramebuffer(0, 0, (GLint)internal->state.render_width, (GLint)internal->state.render_height,
+                      vp_x, vp_y, vp_x + vp_w, vp_y + vp_h,
                       GL_DEPTH_BUFFER_BIT, GL_NEAREST);
 
     OpenGL_BindOutputFramebuffer(internal);
-    glViewport(0, 0, internal->state.window_width, internal->state.window_height);
+    glViewport(vp_x, vp_y, vp_w, vp_h);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(vp_x, vp_y, vp_w, vp_h);
 
     // Draw Skybox
     if (internal->state.has_env_map && internal->state.settings.enable_skybox)
@@ -2582,6 +2618,7 @@ static void OpenGL_ExecuteWorldPasses(OpenGL_Backend* internal, uint32_t transpa
         OpenGL_StatsEndPass(internal);
     }
 
+    glDisable(GL_SCISSOR_TEST);
     glBindVertexArray(0);
 }
 
@@ -2602,6 +2639,9 @@ void OpenGL_DrawWorld(Renderer* r, const RenderWorld* world)
 
     OpenGL_Backend* internal = (OpenGL_Backend*)r->backend_internal_data;
     OpenGL_PrepareView(internal, &world->view);
+    if (internal->state.viewport_width == 0 || internal->state.viewport_height == 0)
+        return;
+    
     OpenGL_PrepareLighting(internal, &world->lighting);
 
     uint32_t transparent_start_idx = OpenGL_BuildCommandQueue(internal, world->items, world->item_count);

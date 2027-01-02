@@ -1098,10 +1098,10 @@ bool Scene_Save(Scene* scene, const char* filepath)
             cJSON_AddNumberToObject(comp_obj, "culling_masks", cam->culling_masks);
             cJSON_AddNumberToObject(comp_obj, "render_order", cam->render_order);
             cJSON_AddNumberToObject(comp_obj, "clear_flags", (int)cam->clear_flags);
-            cJSON_AddNumberToObject(comp_obj, "viewport_x", cam->viewport_x);
-            cJSON_AddNumberToObject(comp_obj, "viewport_y", cam->viewport_y);
-            cJSON_AddNumberToObject(comp_obj, "viewport_width", cam->viewport_width);
-            cJSON_AddNumberToObject(comp_obj, "viewport_height", cam->viewport_height);
+            cJSON_AddNumberToObject(comp_obj, "viewport_rect_x", cam->viewport_rect_x);
+            cJSON_AddNumberToObject(comp_obj, "viewport_rect_y", cam->viewport_rect_y);
+            cJSON_AddNumberToObject(comp_obj, "viewport_rect_width", cam->viewport_rect_width);
+            cJSON_AddNumberToObject(comp_obj, "viewport_rect_height", cam->viewport_rect_height);
         }
 
 

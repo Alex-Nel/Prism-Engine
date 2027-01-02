@@ -313,6 +313,8 @@ Ray Camera_ScreenPointToRay(CameraComponent* cam, Transform* cam_transform, floa
 Vector2 Camera_WorldToScreenPoint(CameraComponent* cam, Transform* cam_transform, Vector3 world_pos);
 /// Sets vertical field of view in degrees.
 void Camera_SetFOV(CameraComponent* cam, float FOV);
+/// Sets the normalized viewport rectangle in `[0, 1]` with `(0, 0)` at top-left.
+void Camera_SetViewportRect(CameraComponent* cam, float x, float y, float width, float height);
 void Camera_SetCullingMask(CameraComponent* cam, uint32_t mask);
 uint32_t Camera_GetCullingMask(CameraComponent* cam);
 void Camera_AddLayerToMask(CameraComponent* cam, uint8_t layer_index);

@@ -221,10 +221,14 @@ namespace Prism
         uint32_t culling_masks;
         int render_order;       ///< Lower values render first.
         CameraClearFlags clear_flags;
-        uint32_t viewport_x;        ///< Overwritten to 0 each frame during view setup when frame size is nonzero.
-        uint32_t viewport_y;        ///< Overwritten to 0 each frame during view setup when frame size is nonzero.
-        uint32_t viewport_width;    ///< Overwritten to frame width each frame during view setup when nonzero.
-        uint32_t viewport_height;   ///< Overwritten to frame height each frame during view setup when nonzero.
+        float viewport_rect_x;      ///< Normalized left edge in `[0, 1]` (0 = left edge of output).
+        float viewport_rect_y;      ///< Normalized top edge in `[0, 1]` (0 = top edge of output).
+        float viewport_rect_width;  ///< Normalized width in `[0, 1]` (default `1.0f`).
+        float viewport_rect_height; ///< Normalized height in `[0, 1]` (default `1.0f`).
+        uint32_t viewport_x;        ///< Resolved pixel left edge, updated each frame from `viewport_rect_x`.
+        uint32_t viewport_y;        ///< Resolved pixel top edge, updated each frame from `viewport_rect_y`.
+        uint32_t viewport_width;    ///< Resolved pixel width, updated each frame from `viewport_rect_width`.
+        uint32_t viewport_height;   ///< Resolved pixel height, updated each frame from `viewport_rect_height`.
 
 
         void SetActive(bool active) { this->is_active = active; }
@@ -238,8 +242,12 @@ namespace Prism
         void AddLayerToMask(uint8_t layer_index);
         void RemoveLayerFromMask(uint8_t layer_index);
         bool HasCullingLayer(uint8_t layer_index) const;
-        void SetViewportPosition(uint32_t x, uint32_t y);
-        void SetViewportSize(uint32_t width, uint32_t height);
+        /// Sets the normalized viewport rectangle in `[0, 1]` with `(0, 0)` at top-left.
+        void SetViewportRect(float x, float y, float width, float height);
+        /// Sets the normalized top-left viewport origin in `[0, 1]`.
+        void SetViewportPosition(float x, float y);
+        /// Sets the normalized viewport size in `[0, 1]`.
+        void SetViewportSize(float width, float height);
         void SetFOV(float fov);
     };
 
